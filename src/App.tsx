@@ -79,7 +79,9 @@ import {
 import { AtmosphericSoundscapeEngine } from './utils/atmosphericSoundscape';
 import {
   triggerAddToBagHaptic,
+  triggerFinishHaptic,
   triggerHeartBurstAnimation,
+  triggerSizeHaptic,
 } from './utils/hapticFeedback';
 import bottleStudioLogoImg from './assets/images/waterholic_studio_logo_bottle_1795462018573.jpg';
 import bottleRiverLogoImg from './assets/images/waterholic_river_logo_bottle_1795462051322.jpg';
@@ -2678,7 +2680,12 @@ export default function App() {
                       data-finish={key}
                       aria-checked={isActive}
                       aria-label={`${meta.name} finish`}
-                      onClick={() => selectFinish(key)}
+                      onClick={(e) => {
+                        triggerFinishHaptic(key, e.currentTarget, {
+                          isAlreadySelected: isActive,
+                        });
+                        selectFinish(key);
+                      }}
                     >
                       <span
                         className={`swatch-dot${meta.isTransparent ? ' swatch-transparent' : ''}`}
@@ -3272,7 +3279,12 @@ export default function App() {
                         className={`pill-option${
                           finish === key ? ' is-active' : ''
                         }`}
-                        onClick={() => selectFinish(key)}
+                        onClick={(e) => {
+                          triggerFinishHaptic(key, e.currentTarget, {
+                            isAlreadySelected: finish === key,
+                          });
+                          selectFinish(key);
+                        }}
                       >
                         <span
                           className={`dot${meta.isTransparent ? ' swatch-transparent' : ''}`}
@@ -3299,7 +3311,10 @@ export default function App() {
                       className={`pill-option${
                         size === opt.size ? ' is-active' : ''
                       }`}
-                      onClick={() => {
+                      onClick={(e) => {
+                        triggerSizeHaptic(opt.size, e.currentTarget, {
+                          isAlreadySelected: size === opt.size,
+                        });
                         selectSize(opt.size, opt.price);
                       }}
                     >

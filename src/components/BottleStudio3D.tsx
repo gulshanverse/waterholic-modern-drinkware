@@ -31,8 +31,11 @@ import { HydrationProgressRing } from './HydrationProgressRing';
 import { ARDeskPreviewModal, type ArPreviewMode } from './ARDeskPreviewModal';
 import {
   triggerAddToBagHaptic,
+  triggerConfiguratorToggleHaptic,
+  triggerFinishHaptic,
   triggerFlyToBagAnimation,
   triggerMicroHapticTick,
+  triggerSizeHaptic,
 } from '../utils/hapticFeedback';
 import {
   AR_METER_SCALE,
@@ -2106,9 +2109,33 @@ export function BottleStudio3D({
   const studioCapacityMl =
     studioSize === '1.2 L' ? 1200 : studioSize === '750 ml' ? 750 : 950;
 
-  const handleSelectFinish = (key: StudioFinishKey) => {
+  const handleSelectFinish = (
+    key: StudioFinishKey,
+    originEl?: HTMLElement | null,
+    options?: { skipHaptic?: boolean }
+  ) => {
+    if (!options?.skipHaptic) {
+      triggerFinishHaptic(key, originEl, {
+        isAlreadySelected: studioFinish === key,
+      });
+    }
     setStudioFinish(key);
     onSyncFinish(key);
+    pulseStudioInteract();
+  };
+
+  const handleSelectSize = (
+    sz: StudioSizeKey,
+    originEl?: HTMLElement | null,
+    options?: { skipHaptic?: boolean }
+  ) => {
+    if (!options?.skipHaptic) {
+      triggerSizeHaptic(sz, originEl, {
+        isAlreadySelected: studioSize === sz,
+      });
+    }
+    setStudioSize(sz);
+    onSyncSize?.(sz, SIZE_SPECS[sz].price);
     pulseStudioInteract();
   };
 
@@ -2696,7 +2723,9 @@ export function BottleStudio3D({
                           className={`studio3d-swatch${
                             studioFinish === fin.id ? ' is-active' : ''
                           }`}
-                          onClick={() => handleSelectFinish(fin.id)}
+                          onClick={(e) =>
+                            handleSelectFinish(fin.id, e.currentTarget)
+                          }
                           title={fin.label}
                           aria-label={`Select ${fin.label} finish in AR`}
                         >
@@ -2724,11 +2753,9 @@ export function BottleStudio3D({
                             className={`studio3d-size-btn${
                               studioSize === sz ? ' is-active' : ''
                             }`}
-                            onClick={() => {
-                              setStudioSize(sz);
-                              onSyncSize?.(sz, SIZE_SPECS[sz].price);
-                              pulseStudioInteract();
-                            }}
+                            onClick={(e) =>
+                              handleSelectSize(sz, e.currentTarget)
+                            }
                           >
                             {sz}
                           </button>
@@ -3006,7 +3033,9 @@ export function BottleStudio3D({
                         className={`studio3d-swatch${
                           studioFinish === fin.id ? ' is-active' : ''
                         }`}
-                        onClick={() => handleSelectFinish(fin.id)}
+                        onClick={(e) =>
+                          handleSelectFinish(fin.id, e.currentTarget)
+                        }
                         title={fin.label}
                         aria-label={`Select ${fin.label} finish`}
                       >
@@ -3035,11 +3064,9 @@ export function BottleStudio3D({
                           className={`studio3d-size-btn${
                             studioSize === sz ? ' is-active' : ''
                           }`}
-                          onClick={() => {
-                            setStudioSize(sz);
-                            onSyncSize?.(sz, SIZE_SPECS[sz].price);
-                            pulseStudioInteract();
-                          }}
+                          onClick={(e) =>
+                            handleSelectSize(sz, e.currentTarget)
+                          }
                         >
                           {sz}
                         </button>
@@ -3104,8 +3131,10 @@ export function BottleStudio3D({
                   <button
                     type="button"
                     className={`studio3d-toggle-btn${showBoot ? ' is-active' : ''}`}
-                    onClick={() => {
-                      setShowBoot((v) => !v);
+                    onClick={(e) => {
+                      const next = !showBoot;
+                      triggerConfiguratorToggleHaptic(next, e.currentTarget);
+                      setShowBoot(next);
                       pulseStudioInteract();
                     }}
                   >
@@ -3114,8 +3143,10 @@ export function BottleStudio3D({
                   <button
                     type="button"
                     className={`studio3d-toggle-btn${chillMist ? ' is-active' : ''}`}
-                    onClick={() => {
-                      setChillMist((v) => !v);
+                    onClick={(e) => {
+                      const next = !chillMist;
+                      triggerConfiguratorToggleHaptic(next, e.currentTarget);
+                      setChillMist(next);
                       pulseStudioInteract();
                     }}
                   >
@@ -3125,8 +3156,10 @@ export function BottleStudio3D({
                   <button
                     type="button"
                     className={`studio3d-toggle-btn${autoSpin ? ' is-active' : ''}`}
-                    onClick={() => {
-                      setAutoSpin((v) => !v);
+                    onClick={(e) => {
+                      const next = !autoSpin;
+                      triggerConfiguratorToggleHaptic(next, e.currentTarget);
+                      setAutoSpin(next);
                       pulseStudioInteract();
                     }}
                   >
@@ -3152,12 +3185,12 @@ export function BottleStudio3D({
         showBoot={showBoot}
         exportingGlb={exportingGlb}
         onClose={() => setArModalOpen(false)}
-        onSelectFinish={(nextFinish) => handleSelectFinish(nextFinish)}
-        onSelectSize={(nextSize) => {
-          setStudioSize(nextSize);
-          onSyncSize?.(nextSize, SIZE_SPECS[nextSize].price);
-          pulseStudioInteract();
-        }}
+        onSelectFinish={(nextFinish) =>
+          handleSelectFinish(nextFinish, null, { skipHaptic: true })
+        }
+        onSelectSize={(nextSize) =>
+          handleSelectSize(nextSize, null, { skipHaptic: true })
+        }
         onExportGlb={handleExportGlb}
         onAddConfiguredToBag={(cfg) => {
           pulseStudioInteract();

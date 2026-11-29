@@ -44,7 +44,12 @@ import {
   type StudioSizeKey,
 } from '../utils/bottle3dSpecs';
 import { useCurrency } from '../contexts/CurrencyContext';
-import { triggerAddToBagHaptic, triggerMicroHapticTick } from '../utils/hapticFeedback';
+import {
+  triggerAddToBagHaptic,
+  triggerFinishHaptic,
+  triggerMicroHapticTick,
+  triggerSizeHaptic,
+} from '../utils/hapticFeedback';
 
 export type ArPreviewMode = 'desk' | 'camera' | 'qr';
 type DeskScenePreset = 'walnut' | 'gym' | 'clean';
@@ -1264,9 +1269,11 @@ export function ARDeskPreviewModal({
                             key={sz}
                             type="button"
                             className={`ar-seg-btn${size === sz ? ' is-active' : ''}`}
-                            onClick={() => {
+                            onClick={(e) => {
+                              triggerSizeHaptic(sz, e.currentTarget, {
+                                isAlreadySelected: size === sz,
+                              });
                               onSelectSize(sz);
-                              triggerMicroHapticTick();
                             }}
                           >
                             {sz}
@@ -1287,9 +1294,11 @@ export function ARDeskPreviewModal({
                           className={`studio3d-swatch${
                             finish === fin.id ? ' is-active' : ''
                           }`}
-                          onClick={() => {
+                          onClick={(e) => {
+                            triggerFinishHaptic(fin.id, e.currentTarget, {
+                              isAlreadySelected: finish === fin.id,
+                            });
                             onSelectFinish(fin.id);
-                            triggerMicroHapticTick();
                           }}
                           title={fin.label}
                           aria-label={`Select ${fin.label} finish`}

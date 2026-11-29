@@ -1,6 +1,88 @@
 import gsap from 'gsap';
 
 /**
+ * Safe Vibration API wrapper that guards against unsupported browsers,
+ * restricted iframe contexts, or SSR environments.
+ */
+function vibratePattern(pattern: number | number[]): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      return navigator.vibrate(pattern);
+    }
+  } catch {
+    // Ignore unsupported or restricted vibration APIs
+  }
+  return false;
+}
+
+/**
+ * Compositor-only tactile press detent on a configurator control button.
+ * Automatically skipped when prefers-reduced-motion is enabled.
+ */
+function playTactileDetent(
+  el: HTMLElement | null | undefined,
+  options?: { pressScale?: number; reboundScale?: number }
+) {
+  if (typeof window === 'undefined' || !el) return;
+  const reducedMotion = window.matchMedia(
+    '(prefers-reduced-motion: reduce)'
+  ).matches;
+  if (reducedMotion) return;
+
+  const pressScale = options?.pressScale ?? 0.9;
+  const reboundScale = options?.reboundScale ?? 1.05;
+
+  gsap.killTweensOf(el, 'scale');
+  gsap
+    .timeline({
+      onComplete: () => {
+        gsap.set(el, { clearProps: 'transform' });
+      },
+    })
+    .to(el, {
+      scale: pressScale,
+      duration: 0.065,
+      ease: 'power3.out',
+      overwrite: 'auto',
+    })
+    .to(el, {
+      scale: reboundScale,
+      duration: 0.11,
+      ease: 'back.out(2.4)',
+    })
+    .to(el, {
+      scale: 1,
+      duration: 0.14,
+      ease: 'power2.out',
+    });
+}
+
+/**
+ * Distinct tactile Vibration API signatures mapped to each 3D bottle finish
+ * material so matte powder-coat, satin clearcoat, borosilicate glass, and
+ * brushed metallic surfaces feel subtly different on supported hardware.
+ */
+const FINISH_VIBRATION_PATTERNS: Record<string, number | number[]> = {
+  blue: 10, // Ocean Blue: crisp matte powder-coat click
+  pink: [7, 16, 7], // Rose Pink: light satin clearcoat double-tap
+  transparent: [6, 14, 5], // Borosilicate Glass: delicate crystal chime tap
+  sage: 11, // Alpine Sage: grounded matte powder detent
+  basalt: [9, 18, 6], // Basalt Black: textured mineral stone micro-detent
+  glacier: [12, 16, 8], // Glacier Silver: sharp brushed metallic click-detent
+};
+
+/**
+ * Escalating Vibration API signatures scaled to physical bottle volume and
+ * mass so switching between 750 ml, 950 ml, and 1.2 L conveys tactile weight.
+ */
+const SIZE_VIBRATION_PATTERNS: Record<string, number | number[]> = {
+  '750 ml': 10, // Compact: crisp light single pulse
+  '950 ml': [12, 22, 10], // Everyday: balanced double detent
+  '1.2 L': [18, 24, 14], // Expedition: deeper weighted double pulse
+};
+
+/**
  * Triggers subtle GSAP-based 'haptic-like' visual feedback on an Add to Bag
  * button: a crisp tactile scale-down detent, elastic rebound with soft accent
  * glow, an expanding radial pulse ring, and a synced micro-pulse on the
@@ -10,14 +92,51 @@ import gsap from 'gsap';
  * completion so hover/focus CSS transitions remain crisp.
  */
 export function triggerMicroHapticTick() {
-  if (typeof window === 'undefined') return;
-  try {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate(6);
-    }
-  } catch {
-    // Ignore unsupported or restricted vibration APIs
-  }
+  vibratePattern(6);
+}
+
+/**
+ * Triggers material-tuned Vibration API haptic feedback plus a crisp tactile
+ * press detent when selecting a finish in the 3D bottle configurator.
+ */
+export function triggerFinishHaptic(
+  finishId: string,
+  originEl?: HTMLElement | null,
+  options?: { isAlreadySelected?: boolean }
+) {
+  const pattern = options?.isAlreadySelected
+    ? 5
+    : (FINISH_VIBRATION_PATTERNS[finishId] ?? 10);
+  vibratePattern(pattern);
+  playTactileDetent(originEl, { pressScale: 0.88, reboundScale: 1.07 });
+}
+
+/**
+ * Triggers capacity-scaled Vibration API haptic feedback plus a tactile press
+ * detent when selecting a vessel size in the 3D bottle configurator.
+ */
+export function triggerSizeHaptic(
+  sizeLabel: string,
+  originEl?: HTMLElement | null,
+  options?: { isAlreadySelected?: boolean }
+) {
+  const pattern = options?.isAlreadySelected
+    ? 5
+    : (SIZE_VIBRATION_PATTERNS[sizeLabel] ?? [10, 20, 8]);
+  vibratePattern(pattern);
+  playTactileDetent(originEl, { pressScale: 0.92, reboundScale: 1.045 });
+}
+
+/**
+ * Triggers a light mechanical switch vibration when toggling 3D configurator
+ * options (e.g. Silicone Boot, Ice Mist, Turntable).
+ */
+export function triggerConfiguratorToggleHaptic(
+  enabled?: boolean,
+  originEl?: HTMLElement | null
+) {
+  vibratePattern(enabled ? [8, 16, 6] : 6);
+  playTactileDetent(originEl, { pressScale: 0.93, reboundScale: 1.035 });
 }
 
 export function triggerAddToBagHaptic(
