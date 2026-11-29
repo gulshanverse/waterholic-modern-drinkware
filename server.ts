@@ -9,6 +9,7 @@ import {
   createMotionReelPlan,
   generateOrEditStudioImage,
   runWaterholicChat,
+  scanBottleFromCameraFrame,
   transcribeUserAudio,
 } from './server/gemini.ts';
 
@@ -119,6 +120,31 @@ async function startServer() {
           : 'Unable to prepare motion reel.';
       console.error('[POST /api/reel/plan] error:', message);
       res.status(500).json({ error: message });
+    }
+  });
+
+  // 4.5. AR Camera Bottle Scanner & Dimension Matcher (gemini-4-hydrogen vision)
+  app.post('/api/ar-scan-bottle', async (req, res) => {
+    try {
+      const { imageBase64, mimeType } = req.body ?? {};
+      if (typeof imageBase64 !== 'string' || !imageBase64.trim()) {
+        res.status(400).json({ error: 'Camera image frame is required.' });
+        return;
+      }
+      const result = await scanBottleFromCameraFrame({
+        imageBase64,
+        mimeType: typeof mimeType === 'string' ? mimeType : 'image/jpeg',
+      });
+      res.json(result);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Unable to analyze camera frame right now.';
+      const isClientError =
+        /unsupported|empty|exceeds|invalid|required/i.test(message);
+      console.error('[POST /api/ar-scan-bottle] error:', message);
+      res.status(isClientError ? 400 : 500).json({ error: message });
     }
   });
 

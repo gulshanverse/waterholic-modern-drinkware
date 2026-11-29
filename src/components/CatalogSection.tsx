@@ -19,7 +19,7 @@ import {
 import { BottleColorImage } from './BottleColorImage';
 import { CatalogGridSkeleton } from './ShimmerSkeletons';
 import { HydrationProgressRing } from './HydrationProgressRing';
-import { ArrowUpDown, Check, ChevronDown, Plus } from 'lucide-react';
+import { ArrowUpDown, Check, ChevronDown, Plus, ScanLine } from 'lucide-react';
 import {
   triggerAddToBagHaptic,
   triggerFlyToBagAnimation,
@@ -141,6 +141,7 @@ interface CatalogSectionProps {
   hydrationGoalMl?: number;
   onLogWater?: (label: string, ml: number) => void;
   onOpenHydrationDrawer?: () => void;
+  onOpenArScanner?: () => void;
 }
 
 type PriceRange = 'all' | 'under8' | '8to14' | '14to24' | 'over24';
@@ -925,6 +926,7 @@ export function CatalogSection({
   hydrationGoalMl = 2500,
   onLogWater,
   onOpenHydrationDrawer,
+  onOpenArScanner,
 }: CatalogSectionProps) {
   const { formatPrice } = useCurrency();
   const [selectedVariety, setSelectedVariety] = useState<string>('all');
@@ -1169,12 +1171,26 @@ export function CatalogSection({
                 : `Explore ${PRODUCTS.length} water-focused essentials across ${CATEGORIES.length} specialized categories, from vacuum alpine flasks to UV-C purifiers, mineral springs, and precision iceware.`}
             </p>
           </div>
-          <div className="catalog-summary-stat tabular-nums">
-            <span>{PRODUCTS.length} Products</span>
-            <span aria-hidden="true">·</span>
-            <span>{CATEGORIES.length} Categories</span>
-            <span aria-hidden="true">·</span>
-            <span>Free Shipping {formatPrice(18)}+</span>
+          <div className="catalog-header-right">
+            {onOpenArScanner && (
+              <button
+                type="button"
+                className="btn btn-ghost catalog-ar-scan-btn"
+                data-testid="catalog-ar-scan-btn"
+                onClick={onOpenArScanner}
+                title="Scan your existing bottle with your camera to find a matching Waterholic product"
+              >
+                <ScanLine size={15} aria-hidden="true" />
+                <span>Scan My Bottle (AR)</span>
+              </button>
+            )}
+            <div className="catalog-summary-stat tabular-nums">
+              <span>{PRODUCTS.length} Products</span>
+              <span aria-hidden="true">·</span>
+              <span>{CATEGORIES.length} Categories</span>
+              <span aria-hidden="true">·</span>
+              <span>Free Shipping {formatPrice(18)}+</span>
+            </div>
           </div>
         </div>
 

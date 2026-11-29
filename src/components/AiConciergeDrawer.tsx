@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AudioLines,
   Compass,
+  Droplets,
   ExternalLink,
   Globe,
   MapPin,
@@ -14,6 +16,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { triggerMicroHapticTick } from '../utils/hapticFeedback';
 
 type ChatModelId = 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite';
 type GroundingMode = 'none' | 'search' | 'maps';
@@ -46,7 +49,180 @@ interface AiConciergeDrawerProps {
   dailyGoalMl: number;
   consumedMl: number;
   preferredColor: string;
+  onLogWater?: (label: string, ml: number) => void;
   onShowToast: (msg: string) => void;
+}
+
+interface BrowserSpeechRecognitionAlternative {
+  transcript: string;
+  confidence: number;
+}
+
+interface BrowserSpeechRecognitionResult {
+  isFinal: boolean;
+  length: number;
+  [index: number]: BrowserSpeechRecognitionAlternative;
+}
+
+interface BrowserSpeechRecognitionResultList {
+  length: number;
+  [index: number]: BrowserSpeechRecognitionResult;
+}
+
+interface BrowserSpeechRecognitionEvent {
+  resultIndex: number;
+  results: BrowserSpeechRecognitionResultList;
+}
+
+interface BrowserSpeechRecognitionErrorEvent {
+  error: string;
+  message?: string;
+}
+
+interface BrowserSpeechRecognition {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  maxAlternatives: number;
+  onstart: (() => void) | null;
+  onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
+  onerror: ((event: BrowserSpeechRecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionCtor = new () => BrowserSpeechRecognition;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as Window & {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+const SPOKEN_NUMBER_WORDS: Record<string, number> = {
+  half: 0.5,
+  quarter: 0.25,
+  a: 1,
+  an: 1,
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+};
+
+function parseWaterLogCommand(
+  transcript: string
+): { ml: number; label: string } | null {
+  const normalized = transcript.trim().toLowerCase();
+  if (!normalized) return null;
+
+  // Avoid misclassifying hydration questions as water logs
+  if (
+    normalized.endsWith('?') ||
+    /^(how|what|why|when|where|should|can|could|would|is|are|do|does|tell me|give me|recommend|suggest|find)\b/.test(
+      normalized
+    )
+  ) {
+    return null;
+  }
+
+  // Require an explicit water-logging or drinking action
+  const hasLogIntent =
+    /\b(log|add|record|track|drank|drink|drinking|had|finished|consumed|chugged|sipped|refilled)\b/.test(
+      normalized
+    );
+  if (!hasLogIntent) return null;
+
+  // Match explicit numeric units: ml, liters, oz
+  const unitMatch = normalized.match(
+    /(\d+(?:\.\d+)?)\s*(ml|milliliters?|millilitres?|l|liters?|litres?|oz|fl\.?\s*oz|ounces?)\b/
+  );
+  if (unitMatch) {
+    const rawVal = parseFloat(unitMatch[1]);
+    const unit = unitMatch[2];
+    if (!Number.isFinite(rawVal) || rawVal <= 0) return null;
+
+    let ml = rawVal;
+    if (/^(l|liters?|litres?)$/.test(unit)) {
+      ml = Math.round(rawVal * 1000);
+    } else if (/oz|ounces?/.test(unit)) {
+      ml = Math.round(rawVal * 29.5735);
+    } else {
+      ml = Math.round(rawVal);
+    }
+
+    if (ml >= 30 && ml <= 3500) {
+      return { ml, label: 'Voice Log' };
+    }
+    return null;
+  }
+
+  // Match spoken word quantities with liters (e.g. "half a liter", "one liter")
+  const spokenLiterMatch = normalized.match(
+    /\b(half|quarter|a|an|one|two|three)\s+(?:a\s+)?(liters?|litres?)\b/
+  );
+  if (spokenLiterMatch) {
+    const qty = SPOKEN_NUMBER_WORDS[spokenLiterMatch[1]] ?? 1;
+    const ml = Math.round(qty * 1000);
+    if (ml >= 50 && ml <= 3500) {
+      return { ml, label: 'Voice Log' };
+    }
+  }
+
+  // Match natural containers: glass, cup, bottle, flask, sip
+  const containerMatch = normalized.match(
+    /\b(\d+(?:\.\d+)?|half|a|an|one|two|three|four|five|six)?\s*(?:full\s+|large\s+|small\s+)?(glasses?|cups?|bottles?|flasks?|sips?)\b/
+  );
+  if (containerMatch) {
+    const rawQty = containerMatch[1];
+    const container = containerMatch[2];
+    let qty = 1;
+    if (rawQty) {
+      qty =
+        SPOKEN_NUMBER_WORDS[rawQty] !== undefined
+          ? SPOKEN_NUMBER_WORDS[rawQty]
+          : parseFloat(rawQty);
+    }
+    if (!Number.isFinite(qty) || qty <= 0) qty = 1;
+
+    let perUnit = 250;
+    let label = 'Voice Log · Glass';
+    if (/bottles?|flasks?/.test(container)) {
+      perUnit = 750;
+      label = 'Voice Log · Bottle';
+    } else if (/cups?/.test(container)) {
+      perUnit = 250;
+      label = 'Voice Log · Cup';
+    } else if (/sips?/.test(container)) {
+      perUnit = 100;
+      label = 'Voice Log · Sip';
+    }
+
+    const ml = Math.round(qty * perUnit);
+    if (ml >= 50 && ml <= 3500) {
+      return { ml, label };
+    }
+  }
+
+  // Match bare ml number when clearly referencing water (e.g. "log 500 water")
+  const bareMatch = normalized.match(/\b(\d{2,4})\b/);
+  if (bareMatch && /\b(water|hydration|hydrate)\b/.test(normalized)) {
+    const ml = parseInt(bareMatch[1], 10);
+    if (ml >= 50 && ml <= 3000) {
+      return { ml, label: 'Voice Log' };
+    }
+  }
+
+  return null;
 }
 
 const QUICK_PROMPTS: { label: string; prompt: string; mode: GroundingMode }[] = [
@@ -123,6 +299,7 @@ export function AiConciergeDrawer({
   dailyGoalMl,
   consumedMl,
   preferredColor,
+  onLogWater,
   onShowToast,
 }: AiConciergeDrawerProps) {
   const { user, cloudChatHistory, saveChatTurnToCloud } = useAuth();
@@ -152,6 +329,21 @@ export function AiConciergeDrawer({
   const [isTranscribing, setIsTranscribing] = useState<boolean>(false);
   const noteRecRef = useRef<MediaRecorder | null>(null);
   const noteChunksRef = useRef<Blob[]>([]);
+
+  // Hands-Free Web Speech API Voice Activation state
+  const [speechSupported] = useState<boolean>(
+    () => getSpeechRecognitionCtor() !== null
+  );
+  const [speechListening, setSpeechListening] = useState<boolean>(false);
+  const [speechInterim, setSpeechInterim] = useState<string>('');
+  const [speechStatusMsg, setSpeechStatusMsg] = useState<string | null>(null);
+  const speechRecRef = useRef<BrowserSpeechRecognition | null>(null);
+  const speechInterimRef = useRef<string>('');
+  const speechProcessedRef = useRef<boolean>(false);
+  const speechCancelledRef = useRef<boolean>(false);
+  const voiceTranscriptHandlerRef = useRef<(spokenText: string) => void>(
+    () => undefined
+  );
 
   // Live Voice Session state (gemini-3.8-live via WS /api/live)
   const [voiceState, setVoiceState] = useState<
@@ -244,15 +436,40 @@ export function AiConciergeDrawer({
     setVoiceState('idle');
   };
 
+  const stopVoiceActivation = (cancel = false) => {
+    speechCancelledRef.current = cancel;
+    if (speechRecRef.current) {
+      try {
+        if (cancel) {
+          speechRecRef.current.abort();
+        } else {
+          speechRecRef.current.stop();
+        }
+      } catch {
+        // ignore if already stopped
+      }
+      speechRecRef.current = null;
+    }
+    setSpeechListening(false);
+    setSpeechInterim('');
+    speechInterimRef.current = '';
+  };
+
   useEffect(() => {
-    if (!open && voiceState !== 'idle') {
-      stopLiveVoice();
+    if (!open) {
+      if (voiceState !== 'idle') {
+        stopLiveVoice();
+      }
+      if (speechRecRef.current) {
+        stopVoiceActivation(true);
+      }
     }
   }, [open, voiceState]);
 
   useEffect(() => {
     return () => {
       stopLiveVoice();
+      stopVoiceActivation(true);
     };
   }, []);
 
@@ -375,6 +592,184 @@ export function AiConciergeDrawer({
       ]);
     } finally {
       setSending(false);
+    }
+  };
+
+  // Handle finalized hands-free Web Speech API transcript
+  const handleVoiceTranscript = (spokenText: string) => {
+    const cleaned = spokenText.trim();
+    if (!cleaned) return;
+
+    const waterCmd = parseWaterLogCommand(cleaned);
+    if (waterCmd && onLogWater) {
+      onLogWater(waterCmd.label, waterCmd.ml);
+      triggerMicroHapticTick();
+      const updatedTotal = consumedMl + waterCmd.ml;
+      const safeGoal = Math.max(250, dailyGoalMl);
+      const pct = Math.min(100, Math.round((updatedTotal / safeGoal) * 100));
+      const remaining = Math.max(0, safeGoal - updatedTotal);
+
+      const userMsg: ChatMessage = {
+        id: `u-voice-${Date.now()}`,
+        role: 'user',
+        text: cleaned,
+        model: 'web-speech',
+        groundingMode: 'none',
+      };
+      const assistantText =
+        remaining === 0
+          ? `Logged +${waterCmd.ml} ml via voice! You have reached ${updatedTotal.toLocaleString()} / ${safeGoal.toLocaleString()} ml (100% of your daily hydration goal). Great work staying hydrated today.`
+          : `Logged +${waterCmd.ml} ml via voice. You are now at ${updatedTotal.toLocaleString()} / ${safeGoal.toLocaleString()} ml (${pct}% of today's goal), with ${remaining.toLocaleString()} ml to go.`;
+      const assistantMsg: ChatMessage = {
+        id: `a-voice-${Date.now() + 1}`,
+        role: 'assistant',
+        text: assistantText,
+        model: 'web-speech',
+        groundingMode: 'none',
+      };
+
+      setMessages((prev) => [...prev, userMsg, assistantMsg]);
+      setInput('');
+
+      if (user) {
+        void saveChatTurnToCloud({
+          role: 'user',
+          text: userMsg.text,
+          model: userMsg.model,
+          groundingMode: 'none',
+        });
+        void saveChatTurnToCloud({
+          role: 'assistant',
+          text: assistantMsg.text,
+          model: assistantMsg.model,
+          groundingMode: 'none',
+        });
+      }
+      return;
+    }
+
+    // Otherwise submit directly as a hands-free hydration question
+    const lower = cleaned.toLowerCase();
+    const inferredMode: GroundingMode | undefined =
+      /\b(refill station|water fountain|near me|nearby)\b/.test(lower)
+        ? 'maps'
+        : undefined;
+    setInput('');
+    void sendMessage(cleaned, inferredMode);
+  };
+
+  voiceTranscriptHandlerRef.current = handleVoiceTranscript;
+
+  // Toggle hands-free Web Speech API voice activation
+  const toggleVoiceActivation = () => {
+    if (speechListening) {
+      stopVoiceActivation(false);
+      return;
+    }
+
+    const SpeechCtor = getSpeechRecognitionCtor();
+    if (!SpeechCtor) {
+      onShowToast(
+        'Voice activation requires Web Speech API support (Chrome, Edge, or Safari)'
+      );
+      return;
+    }
+
+    if (voiceState !== 'idle') {
+      stopLiveVoice();
+    }
+    if (isRecordingNote) {
+      noteRecRef.current?.stop();
+      setIsRecordingNote(false);
+    }
+
+    setActiveTab('chat');
+    setSpeechStatusMsg(null);
+    setSpeechInterim('');
+    speechInterimRef.current = '';
+    speechProcessedRef.current = false;
+    speechCancelledRef.current = false;
+
+    try {
+      const recognition = new SpeechCtor();
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+      recognition.lang =
+        typeof navigator !== 'undefined' && navigator.language
+          ? navigator.language
+          : 'en-US';
+
+      recognition.onstart = () => {
+        setSpeechListening(true);
+        triggerMicroHapticTick();
+      };
+
+      recognition.onresult = (event: BrowserSpeechRecognitionEvent) => {
+        let interim = '';
+        let finalText = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const result = event.results[i];
+          const text = result?.[0]?.transcript ?? '';
+          if (result.isFinal) {
+            finalText += text;
+          } else {
+            interim += text;
+          }
+        }
+
+        const liveText = (finalText || interim).trim();
+        if (liveText) {
+          speechInterimRef.current = liveText;
+          setSpeechInterim(liveText);
+        }
+
+        if (finalText.trim() && !speechProcessedRef.current) {
+          speechProcessedRef.current = true;
+          const captured = finalText.trim();
+          setSpeechInterim('');
+          speechInterimRef.current = '';
+          voiceTranscriptHandlerRef.current(captured);
+        }
+      };
+
+      recognition.onerror = (event: BrowserSpeechRecognitionErrorEvent) => {
+        if (event.error === 'aborted') return;
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          setSpeechStatusMsg('Microphone permission was blocked. Allow mic access to use voice.');
+          onShowToast('Allow microphone permission for voice activation');
+        } else if (event.error === 'no-speech') {
+          setSpeechStatusMsg('No speech detected. Tap Voice and try speaking again.');
+        } else {
+          setSpeechStatusMsg('Voice recognition interrupted. Please try again.');
+        }
+        setSpeechListening(false);
+        speechRecRef.current = null;
+      };
+
+      recognition.onend = () => {
+        const leftover = speechInterimRef.current.trim();
+        setSpeechListening(false);
+        setSpeechInterim('');
+        speechInterimRef.current = '';
+        speechRecRef.current = null;
+
+        if (
+          leftover &&
+          !speechProcessedRef.current &&
+          !speechCancelledRef.current
+        ) {
+          speechProcessedRef.current = true;
+          voiceTranscriptHandlerRef.current(leftover);
+        }
+      };
+
+      speechRecRef.current = recognition;
+      recognition.start();
+    } catch {
+      setSpeechListening(false);
+      speechRecRef.current = null;
+      onShowToast('Unable to start voice recognition right now');
     }
   };
 
@@ -656,14 +1051,41 @@ export function AiConciergeDrawer({
               <p>Hydration Coach · Search & Maps · Live Voice</p>
             </div>
           </div>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Close AI Concierge"
-            onClick={onClose}
-          >
-            <X size={18} />
-          </button>
+          <div className="concierge-head-actions">
+            <button
+              type="button"
+              className={`concierge-voice-activate-btn${
+                speechListening ? ' is-listening' : ''
+              }`}
+              data-testid="concierge-voice-activate-btn"
+              aria-pressed={speechListening}
+              aria-label={
+                speechListening
+                  ? 'Stop voice activation'
+                  : 'Activate hands-free voice command to log water or ask hydration tips'
+              }
+              title={
+                speechSupported
+                  ? speechListening
+                    ? 'Listening via Web Speech API, click to finish'
+                    : 'Hands-free voice command (Web Speech API): log water or ask hydration tips'
+                  : 'Web Speech API unavailable in this browser'
+              }
+              onClick={toggleVoiceActivation}
+              disabled={sending}
+            >
+              <AudioLines size={15} aria-hidden="true" />
+              <span>{speechListening ? 'Listening' : 'Voice'}</span>
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Close AI Concierge"
+              onClick={onClose}
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         {/* Mode Switcher Tabs: Smart Chat vs Live Voice */}
@@ -823,6 +1245,76 @@ export function AiConciergeDrawer({
                 </button>
               ))}
             </div>
+
+            {/* Live Web Speech API Transcription Banner */}
+            {(speechListening || speechStatusMsg) && (
+              <div
+                className={`concierge-speech-bar${
+                  speechListening ? ' is-listening' : ''
+                }`}
+                role="status"
+                aria-live="polite"
+              >
+                <div className="concierge-speech-body">
+                  {speechListening ? (
+                    <>
+                      <span className="concierge-speech-waves" aria-hidden="true">
+                        <span />
+                        <span />
+                        <span />
+                      </span>
+                      <div className="concierge-speech-copy">
+                        <span className="concierge-speech-status">
+                          {speechInterim
+                            ? `"${speechInterim}"`
+                            : 'Listening hands-free...'}
+                        </span>
+                        {!speechInterim && (
+                          <span className="concierge-speech-hint">
+                            <Droplets size={11} aria-hidden="true" />
+                            Say &ldquo;Log 500 ml of water&rdquo; or ask a hydration tip
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <span className="concierge-speech-status">
+                      {speechStatusMsg}
+                    </span>
+                  )}
+                </div>
+                <div className="concierge-speech-controls">
+                  {speechListening ? (
+                    <>
+                      <button
+                        type="button"
+                        className="concierge-speech-action"
+                        onClick={() => stopVoiceActivation(false)}
+                      >
+                        Done
+                      </button>
+                      <button
+                        type="button"
+                        className="concierge-speech-dismiss"
+                        aria-label="Cancel voice activation"
+                        onClick={() => stopVoiceActivation(true)}
+                      >
+                        <X size={14} aria-hidden="true" />
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="concierge-speech-dismiss"
+                      aria-label="Dismiss voice notice"
+                      onClick={() => setSpeechStatusMsg(null)}
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Composer with Inline Audio Transcription (gemini-3.5-transcribe) */}
             <form

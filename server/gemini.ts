@@ -1,4 +1,11 @@
-import { GoogleGenAI, Modality, type Content, type LiveServerMessage } from '@google/genai';
+import {
+  GoogleGenAI,
+  Modality,
+  ThinkingLevel,
+  Type,
+  type Content,
+  type LiveServerMessage,
+} from '@google/genai';
 
 const ALLOWED_CHAT_MODELS = new Set([
   'gemini-4-hydrogen',
@@ -488,3 +495,247 @@ export async function connectWaterholicLiveSession(callbacks: {
 
   return session;
 }
+
+export interface BottleScanParams {
+  imageBase64: string;
+  mimeType: string;
+}
+
+export interface BottleScanResult {
+  bottleDetected: boolean;
+  confidence: number;
+  boundingBox: {
+    ymin: number;
+    xmin: number;
+    ymax: number;
+    xmax: number;
+  };
+  vesselName: string;
+  estimatedHeightCm: number;
+  estimatedDiameterCm: number;
+  estimatedCapacityMl: number;
+  detectedMaterial:
+    | 'stainless'
+    | 'glass'
+    | 'plastic'
+    | 'titanium'
+    | 'ceramic'
+    | 'silicone'
+    | 'unknown';
+  detectedFormFactor: 'bottles' | 'tumblers' | 'filters' | 'carafes' | 'packs';
+  detectedLidType: string;
+  detectedColorFamily:
+    | 'blue'
+    | 'pink'
+    | 'transparent'
+    | 'sage'
+    | 'basalt'
+    | 'glacier';
+  detectedFeatures: string[];
+  upgradeSummary: string;
+  noBottleHint: string;
+  model: string;
+}
+
+const VALID_SCAN_MATERIALS = new Set<BottleScanResult['detectedMaterial']>([
+  'stainless',
+  'glass',
+  'plastic',
+  'titanium',
+  'ceramic',
+  'silicone',
+  'unknown',
+]);
+
+const VALID_SCAN_FORMS = new Set<BottleScanResult['detectedFormFactor']>([
+  'bottles',
+  'tumblers',
+  'filters',
+  'carafes',
+  'packs',
+]);
+
+const VALID_SCAN_COLORS = new Set<BottleScanResult['detectedColorFamily']>([
+  'blue',
+  'pink',
+  'transparent',
+  'sage',
+  'basalt',
+  'glacier',
+]);
+
+function clampNumber(val: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+export async function scanBottleFromCameraFrame(
+  params: BottleScanParams
+): Promise<BottleScanResult> {
+  const ai = getGeminiClient();
+
+  const normalizedMime = String(params.mimeType ?? '').toLowerCase().trim();
+  if (!ALLOWED_IMAGE_MIMES.has(normalizedMime)) {
+    throw new Error('Unsupported camera frame format. Use JPEG, PNG, or WebP.');
+  }
+
+  const rawBase64 = String(params.imageBase64 ?? '').trim();
+  if (!rawBase64 || rawBase64.length > 6_000_000) {
+    throw new Error('Camera frame is empty or exceeds the 4.5 MB size limit.');
+  }
+
+  if (!/^[A-Za-z0-9+/=\s]+$/.test(rawBase64)) {
+    throw new Error('Invalid camera frame image encoding.');
+  }
+
+  const prompt = `Inspect this camera frame carefully for any drinkware or water vessel (water bottle, insulated flask, tumbler, travel mug, sports squeeze bottle, carafe, pitcher, filter bottle, or soft hydration flask).
+
+If a bottle or drink vessel is visible:
+- Set bottleDetected to true and provide confidence (0 to 100).
+- Provide a tight normalized boundingBox in 0..1000 coordinates (ymin, xmin, ymax, xmax) around the main bottle.
+- Estimate realistic physical dimensions: estimatedHeightCm (between 10 and 38), estimatedDiameterCm (between 5.0 and 14.0), and estimatedCapacityMl (between 200 and 2500).
+- Classify detectedMaterial as one of: stainless, glass, plastic, titanium, ceramic, silicone, unknown.
+- Classify detectedFormFactor as one of: bottles, tumblers, filters, carafes, packs.
+- Identify detectedLidType concisely (e.g., "Chug Cap", "Straw Lid", "Wide Screw Cap", "Flip Top", "Handle Tumbler", "Sip Lid").
+- Map the dominant finish/body color to the closest Waterholic color family: blue, pink, transparent, sage, basalt, or glacier.
+- List 2 to 4 concise detectedFeatures (e.g., "Vacuum Insulated", "Wide Mouth", "Carry Loop", "Cup-Holder Base", "Straw Sip", "Lightweight Body").
+- Write a helpful 1-2 sentence upgradeSummary explaining how a similar-sized Waterholic vessel matches its dimensions or upgrades its thermal/build performance. Do not use em dashes.
+
+If no bottle, flask, cup, mug, or hydration vessel is clearly visible:
+- Set bottleDetected to false, confidence to 0, boundingBox to zeros, and provide a short helpful noBottleHint telling the user how to frame their bottle.`;
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-4-hydrogen',
+    contents: {
+      parts: [
+        {
+          inlineData: {
+            mimeType: normalizedMime,
+            data: rawBase64,
+          },
+        },
+        { text: prompt },
+      ],
+    },
+    config: {
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          bottleDetected: { type: Type.BOOLEAN },
+          confidence: { type: Type.NUMBER },
+          boundingBox: {
+            type: Type.OBJECT,
+            properties: {
+              ymin: { type: Type.NUMBER },
+              xmin: { type: Type.NUMBER },
+              ymax: { type: Type.NUMBER },
+              xmax: { type: Type.NUMBER },
+            },
+          },
+          vesselName: { type: Type.STRING },
+          estimatedHeightCm: { type: Type.NUMBER },
+          estimatedDiameterCm: { type: Type.NUMBER },
+          estimatedCapacityMl: { type: Type.NUMBER },
+          detectedMaterial: { type: Type.STRING },
+          detectedFormFactor: { type: Type.STRING },
+          detectedLidType: { type: Type.STRING },
+          detectedColorFamily: { type: Type.STRING },
+          detectedFeatures: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+          upgradeSummary: { type: Type.STRING },
+          noBottleHint: { type: Type.STRING },
+        },
+        required: [
+          'bottleDetected',
+          'confidence',
+          'boundingBox',
+          'vesselName',
+          'estimatedHeightCm',
+          'estimatedDiameterCm',
+          'estimatedCapacityMl',
+          'detectedMaterial',
+          'detectedFormFactor',
+          'detectedLidType',
+          'detectedColorFamily',
+          'detectedFeatures',
+          'upgradeSummary',
+          'noBottleHint',
+        ],
+      },
+    },
+  });
+
+  const rawText = (response.text ?? '').trim();
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(rawText) as Record<string, unknown>;
+  } catch {
+    throw new Error('Could not read bottle detection data. Try scanning again.');
+  }
+
+  const bboxRaw = (parsed.boundingBox as Record<string, unknown>) ?? {};
+  const ymin = clampNumber(bboxRaw.ymin, 0, 1000, 150);
+  const xmin = clampNumber(bboxRaw.xmin, 0, 1000, 300);
+  const ymax = clampNumber(bboxRaw.ymax, ymin + 20, 1000, 880);
+  const xmax = clampNumber(bboxRaw.xmax, xmin + 20, 1000, 700);
+
+  const rawMat = String(parsed.detectedMaterial ?? 'unknown').toLowerCase().trim() as BottleScanResult['detectedMaterial'];
+  const rawForm = String(parsed.detectedFormFactor ?? 'bottles').toLowerCase().trim() as BottleScanResult['detectedFormFactor'];
+  const rawColor = String(parsed.detectedColorFamily ?? 'blue').toLowerCase().trim() as BottleScanResult['detectedColorFamily'];
+
+  const features = Array.isArray(parsed.detectedFeatures)
+    ? parsed.detectedFeatures
+        .map((f) => String(f ?? '').replace(/—/g, ', ').trim().slice(0, 40))
+        .filter(Boolean)
+        .slice(0, 4)
+    : [];
+
+  return {
+    bottleDetected: Boolean(parsed.bottleDetected),
+    confidence: Math.round(clampNumber(parsed.confidence, 0, 100, 0)),
+    boundingBox: { ymin, xmin, ymax, xmax },
+    vesselName: String(parsed.vesselName ?? 'Hydration Vessel')
+      .replace(/—/g, ', ')
+      .trim()
+      .slice(0, 64),
+    estimatedHeightCm: Number(
+      clampNumber(parsed.estimatedHeightCm, 10, 40, 26).toFixed(1)
+    ),
+    estimatedDiameterCm: Number(
+      clampNumber(parsed.estimatedDiameterCm, 4.5, 16, 7.8).toFixed(1)
+    ),
+    estimatedCapacityMl: Math.round(
+      clampNumber(parsed.estimatedCapacityMl, 200, 2500, 750)
+    ),
+    detectedMaterial: VALID_SCAN_MATERIALS.has(rawMat) ? rawMat : 'unknown',
+    detectedFormFactor: VALID_SCAN_FORMS.has(rawForm) ? rawForm : 'bottles',
+    detectedLidType: String(parsed.detectedLidType ?? 'Standard Cap')
+      .replace(/—/g, ', ')
+      .trim()
+      .slice(0, 42),
+    detectedColorFamily: VALID_SCAN_COLORS.has(rawColor) ? rawColor : 'blue',
+    detectedFeatures:
+      features.length > 0 ? features : ['Everyday Carry', 'Reusable Vessel'],
+    upgradeSummary: String(
+      parsed.upgradeSummary ??
+        'Matched by vessel capacity, diameter profile, and everyday carry ergonomics.'
+    )
+      .replace(/—/g, ', ')
+      .trim()
+      .slice(0, 240),
+    noBottleHint: String(
+      parsed.noBottleHint ??
+        'Center your bottle upright inside the frame with clear lighting and tap Scan Bottle.'
+    )
+      .replace(/—/g, ', ')
+      .trim()
+      .slice(0, 180),
+    model: 'gemini-4-hydrogen',
+  };
+}
+

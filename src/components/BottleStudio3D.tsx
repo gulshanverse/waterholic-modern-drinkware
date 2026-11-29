@@ -290,6 +290,7 @@ interface BottleStudio3DProps {
   autoOpenArMode?: ArPreviewMode | null;
   initialShowBoot?: boolean;
   onConsumeAutoOpenAr?: () => void;
+  onOpenArScanner?: () => void;
 }
 
 function createBrandWrapTexture(
@@ -432,6 +433,7 @@ export function BottleStudio3D({
   autoOpenArMode = null,
   initialShowBoot,
   onConsumeAutoOpenAr,
+  onOpenArScanner,
 }: BottleStudio3DProps) {
   const { formatPrice } = useCurrency();
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -2371,6 +2373,21 @@ export function BottleStudio3D({
                   ? 'Start WebXR AR'
                   : 'View in Space (AR)'}
             </button>
+            {onOpenArScanner && (
+              <button
+                type="button"
+                className="btn btn-ghost studio3d-scan-btn"
+                data-testid="studio3d-scan-bottle-btn"
+                onClick={() => {
+                  pulseStudioInteract();
+                  onOpenArScanner();
+                }}
+                title="Use your device camera to scan your current bottle and get matched Waterholic suggestions"
+              >
+                <Camera size={16} aria-hidden="true" />
+                Scan My Bottle (AR)
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-ghost studio3d-ar-btn"

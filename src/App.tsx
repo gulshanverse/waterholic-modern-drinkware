@@ -38,6 +38,7 @@ import {
   PressAndGuaranteeStrip,
 } from './components/LaunchExperienceSection';
 import { BottleFinderModal } from './components/BottleFinderModal';
+import { ARBottleScannerModal } from './components/ARBottleScannerModal';
 import { FastFlowPriceWave } from './components/FastFlowPriceWave';
 import { AmbientCursorGlow } from './components/AmbientCursorGlow';
 import { HydrationProgressRing } from './components/HydrationProgressRing';
@@ -410,6 +411,7 @@ export default function App() {
   const [conciergeOpen, setConciergeOpen] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [finderOpen, setFinderOpen] = useState<boolean>(false);
+  const [arScannerOpen, setArScannerOpen] = useState<boolean>(false);
   const [announcementVisible, setAnnouncementVisible] = useState<boolean>(true);
   const [launchRibbonRevealed, setLaunchRibbonRevealed] =
     useState<boolean>(false);
@@ -2715,6 +2717,7 @@ export default function App() {
             hydrationGoalMl={profile.dailyGoalMl}
             onLogWater={handleLogWater}
             onOpenHydrationDrawer={() => openProfileAt('overview')}
+            onOpenArScanner={() => setArScannerOpen(true)}
           />
         </div>
 
@@ -2754,6 +2757,7 @@ export default function App() {
           autoOpenArMode={autoOpenArMode}
           initialShowBoot={arInitialBoot}
           onConsumeAutoOpenAr={() => setAutoOpenArMode(null)}
+          onOpenArScanner={() => setArScannerOpen(true)}
           onSyncFinish={(nextFinish: StudioFinishKey) => selectFinish(nextFinish)}
           onSyncSize={(nextSize, nextPrice) => selectSize(nextSize, nextPrice)}
           onSyncEngraving={({ enabled, text }) => {
@@ -3750,6 +3754,15 @@ export default function App() {
         </div>
       )}
 
+      {/* AR Camera Bottle Scanner & Dimension Matcher */}
+      <ARBottleScannerModal
+        open={arScannerOpen}
+        onClose={() => setArScannerOpen(false)}
+        onQuickViewProduct={handleOpenQuickView}
+        onAddToBag={handleAddCatalogProduct}
+        onShowToast={showToast}
+      />
+
       {/* Waterholic AI Hydration Concierge Drawer (Chat, Search & Maps Grounding, Transcribe, Live Voice) */}
       <AiConciergeDrawer
         open={conciergeOpen}
@@ -3757,6 +3770,7 @@ export default function App() {
         dailyGoalMl={profile.dailyGoalMl}
         consumedMl={hydration.consumedMl}
         preferredColor={profile.preferredColor}
+        onLogWater={handleLogWater}
         onShowToast={showToast}
       />
 
