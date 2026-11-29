@@ -5087,6 +5087,54 @@ a {
   color: var(--accent);
 }
 
+/* Card Top-Left Action Group (Compare + AR Preview) */
+.product-card-top-left {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.product-card-top-left .compare-toggle-btn {
+  position: static;
+}
+
+.ar-preview-card-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 180ms var(--ease-out), color 180ms var(--ease-out),
+    border-color 180ms var(--ease-out);
+}
+
+.ar-preview-card-btn:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.ar-preview-card-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* Card Compare Toggle, Floating Compare Tray & Compare Modal */
 .compare-toggle-btn {
   position: absolute;
@@ -5989,6 +6037,15 @@ a {
   border-radius: 10px;
   background: var(--surface);
   border: 1px solid var(--border);
+}
+
+.share-segmented.is-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.share-segmented.is-three .share-seg-btn {
+  font-size: 12.5px;
+  padding: 0 6px;
 }
 
 .share-seg-btn {
@@ -12714,6 +12771,45 @@ body {
   color: var(--accent-text);
 }
 
+.milestone-share-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.milestone-share-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.milestone-share-btn,
+.milestone-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.milestone-share-btn:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.milestone-share-status {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+  text-align: center;
+}
+
 @keyframes medalUnlockBurst {
   0% {
     transform: scale(0.84);
@@ -12765,6 +12861,15 @@ body {
   .milestone-banner-dismiss {
     width: 44px;
     height: 44px;
+  }
+
+  .milestone-share-bar {
+    grid-template-columns: 1fr;
+  }
+
+  .milestone-share-btn,
+  .milestone-preview-btn {
+    min-height: 46px;
   }
 }
 
@@ -15314,6 +15419,499 @@ h4 {
   background: #059669;
   border-color: #059669;
   color: #ffffff;
+}
+
+/* AR Mode Switcher in Modal Header */
+.ar-scanner-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ar-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.ar-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
+}
+
+.ar-mode-tab:hover {
+  color: var(--text-primary);
+}
+
+.ar-mode-tab.is-active {
+  background: var(--bg);
+  color: var(--text-primary);
+  box-shadow: 0 2px 8px rgba(10, 34, 57, 0.08);
+}
+
+/* AR Desk Placement Stage */
+.ar-desk-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 460px;
+  overflow: hidden;
+  cursor: crosshair;
+  user-select: none;
+  touch-action: none;
+}
+
+.ar-virtual-desk-scene {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ar-virtual-desk-wall {
+  flex: 0 0 54%;
+  background: linear-gradient(180deg, #e7f0f7 0%, #cfdce8 100%);
+}
+
+.ar-desk-stage.is-slate .ar-virtual-desk-wall {
+  background: linear-gradient(180deg, #0d1c2b 0%, #193148 100%);
+}
+
+.ar-virtual-desk-surface {
+  position: relative;
+  flex: 1;
+  background: linear-gradient(180deg, #dac4a8 0%, #bfa27c 100%);
+  border-top: 1px solid rgba(10, 34, 57, 0.14);
+  overflow: hidden;
+}
+
+.ar-desk-stage.is-slate .ar-virtual-desk-surface {
+  background: linear-gradient(180deg, #22384c 0%, #10202e 100%);
+  border-top: 1px solid rgba(148, 197, 232, 0.2);
+}
+
+.ar-virtual-desk-grid {
+  position: absolute;
+  inset: -40% -30% 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+  background-size: 46px 46px;
+  transform: perspective(460px) rotateX(62deg);
+  transform-origin: center top;
+  opacity: 0.45;
+}
+
+/* Placed Draggable Virtual Bottle Anchor */
+.ar-placed-bottle-anchor {
+  position: absolute;
+  z-index: 4;
+  width: 136px;
+  height: 256px;
+  transform-origin: center bottom;
+  cursor: grab;
+  touch-action: none;
+  will-change: transform, left, top;
+}
+
+.ar-placed-bottle-anchor.is-dragging {
+  cursor: grabbing;
+}
+
+.ar-placed-bottle-anchor.is-dropped {
+  animation: arBottleDropIn 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes arBottleDropIn {
+  0% {
+    opacity: 0.72;
+    filter: brightness(1.06);
+  }
+  100% {
+    opacity: 1;
+    filter: brightness(1);
+  }
+}
+
+.ar-virtual-vessel {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  transform-origin: center bottom;
+  transition: transform 160ms var(--ease-out);
+}
+
+.ar-vessel-svg {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 6px 14px rgba(5, 16, 28, 0.24));
+  pointer-events: none;
+}
+
+.ar-virtual-vessel.is-dragging .ar-vessel-svg {
+  transform: translate3d(0, -8px, 0);
+}
+
+.ar-vessel-shadow-cast {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  width: 112px;
+  height: 24px;
+  margin-left: -56px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(6, 18, 32, 0.46) 0%,
+    rgba(6, 18, 32, 0.16) 56%,
+    transparent 80%
+  );
+  z-index: 1;
+  pointer-events: none;
+}
+
+.ar-vessel-shadow-contact {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  width: 72px;
+  height: 12px;
+  margin-left: -36px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(4, 12, 22, 0.62) 0%,
+    transparent 78%
+  );
+  z-index: 2;
+  pointer-events: none;
+}
+
+.ar-desk-plane-ring {
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  width: 146px;
+  height: 44px;
+  margin-left: -73px;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.ar-desk-plane-outer {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(56, 189, 248, 0.72);
+  background: radial-gradient(
+    ellipse at center,
+    rgba(56, 189, 248, 0.14) 0%,
+    transparent 74%
+  );
+}
+
+.ar-desk-plane-inner {
+  position: absolute;
+  inset: 10px 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+
+.ar-desk-plane-cross-h,
+.ar-desk-plane-cross-v {
+  position: absolute;
+  background: rgba(56, 189, 248, 0.45);
+}
+
+.ar-desk-plane-cross-h {
+  left: 6px;
+  right: 6px;
+  top: 50%;
+  height: 1px;
+}
+
+.ar-desk-plane-cross-v {
+  top: 4px;
+  bottom: 4px;
+  left: 50%;
+  width: 1px;
+}
+
+/* Real-World Dimension Calipers on Placed Bottle */
+.ar-vessel-caliper-h {
+  position: absolute;
+  right: -54px;
+  top: 28px;
+  bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.ar-caliper-line-v {
+  width: 1.5px;
+  height: 100%;
+  background: rgba(56, 189, 248, 0.85);
+  position: relative;
+}
+
+.ar-caliper-line-v::before,
+.ar-caliper-line-v::after {
+  content: '';
+  position: absolute;
+  left: -3px;
+  width: 7.5px;
+  height: 1.5px;
+  background: rgba(56, 189, 248, 0.9);
+}
+
+.ar-caliper-line-v::before {
+  top: 0;
+}
+
+.ar-caliper-line-v::after {
+  bottom: 0;
+}
+
+.ar-vessel-caliper-w {
+  position: absolute;
+  left: 50%;
+  bottom: -30px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.ar-caliper-line-h {
+  width: 74px;
+  height: 1.5px;
+  background: rgba(56, 189, 248, 0.85);
+}
+
+.ar-caliper-label {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(7, 17, 28, 0.82);
+  color: #e0f2fe;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ar-desk-hud-bottom {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ar-desk-snap-btn {
+  padding: 7px 14px;
+  min-height: 34px;
+  font-size: 12.5px;
+  box-shadow: 0 10px 24px rgba(3, 12, 22, 0.36);
+}
+
+/* Right-hand AR Desk Preview Controls Panel */
+.ar-place-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ar-place-product-card {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.ar-place-thumb-wrap {
+  width: 64px;
+  height: 76px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.ar-place-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ar-place-product-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ar-place-product-meta h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.ar-place-price-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.ar-place-price-row strong {
+  color: var(--text-primary);
+  font-size: 13.5px;
+}
+
+.ar-place-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ar-place-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ar-place-label-row strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.ar-slider-icon-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ar-place-swatches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ar-place-sizes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ar-size-chip {
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+}
+
+.ar-size-chip:hover {
+  border-color: var(--accent);
+}
+
+.ar-size-chip.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.ar-place-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.ar-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ar-range-input {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.ar-place-hint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.ar-place-cta-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.ar-place-add-btn {
+  min-height: 42px;
+  justify-content: center;
+}
+
+.ar-place-add-btn.is-added {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}
+
+.ar-place-details-btn {
+  min-height: 42px;
+  padding: 0 14px;
 }
 
 @media (max-width: 900px) {

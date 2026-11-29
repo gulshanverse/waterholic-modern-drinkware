@@ -1,5 +1,14 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { Award, CheckCircle2, Droplets, Flame, Lock, Sparkles } from 'lucide-react';
+import {
+  Award,
+  CheckCircle2,
+  Droplets,
+  Flame,
+  Image as ImageIcon,
+  Lock,
+  Share2,
+  Sparkles,
+} from 'lucide-react';
 import type { HydrationMilestoneStats } from '../types/profile';
 import {
   evaluateMilestones,
@@ -12,6 +21,10 @@ interface MilestoneBadgesPanelProps {
   recentlyUnlockedIds?: MilestoneBadgeId[];
   onLogWater: (label: string, ml: number) => void;
   onDismissCelebration?: () => void;
+  onShareAchievement?: () => void;
+  onPreviewAchievementCard?: () => void;
+  isSharingAchievement?: boolean;
+  shareAchievementStatus?: string | null;
 }
 
 interface MedalPalette {
@@ -714,6 +727,10 @@ export function MilestoneBadgesPanel({
   recentlyUnlockedIds = [],
   onLogWater,
   onDismissCelebration,
+  onShareAchievement,
+  onPreviewAchievementCard,
+  isSharingAchievement = false,
+  shareAchievementStatus = null,
 }: MilestoneBadgesPanelProps) {
   const reducedMotion = usePrefersReducedMotion();
   const evaluated = useMemo(() => evaluateMilestones(stats), [stats]);
@@ -915,6 +932,48 @@ export function MilestoneBadgesPanel({
           )}
         </div>
       </div>
+
+      {/* Share Achievement via Web Share API + Branded Visual Card */}
+      {(onShareAchievement || onPreviewAchievementCard) && (
+        <div className="milestone-share-footer">
+          <div className="milestone-share-bar">
+            {onShareAchievement && (
+              <button
+                type="button"
+                className="btn-card-primary milestone-share-btn"
+                disabled={isSharingAchievement}
+                onClick={onShareAchievement}
+              >
+                <Share2 size={14} aria-hidden="true" />
+                <span>
+                  {isSharingAchievement
+                    ? 'Preparing Card...'
+                    : 'Share Achievement'}
+                </span>
+              </button>
+            )}
+            {onPreviewAchievementCard && (
+              <button
+                type="button"
+                className="btn-card-secondary milestone-preview-btn"
+                onClick={onPreviewAchievementCard}
+              >
+                <ImageIcon size={14} aria-hidden="true" />
+                <span>Preview Card</span>
+              </button>
+            )}
+          </div>
+          {shareAchievementStatus && (
+            <p
+              className="milestone-share-status"
+              role="status"
+              aria-live="polite"
+            >
+              {shareAchievementStatus}
+            </p>
+          )}
+        </div>
+      )}
     </section>
   );
 }

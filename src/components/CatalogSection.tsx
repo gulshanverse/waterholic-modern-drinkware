@@ -19,7 +19,7 @@ import {
 import { BottleColorImage } from './BottleColorImage';
 import { CatalogGridSkeleton } from './ShimmerSkeletons';
 import { HydrationProgressRing } from './HydrationProgressRing';
-import { ArrowUpDown, Check, ChevronDown, Plus, ScanLine } from 'lucide-react';
+import { ArrowUpDown, Box, Check, ChevronDown, Plus, ScanLine } from 'lucide-react';
 import {
   triggerAddToBagHaptic,
   triggerFlyToBagAnimation,
@@ -142,6 +142,7 @@ interface CatalogSectionProps {
   onLogWater?: (label: string, ml: number) => void;
   onOpenHydrationDrawer?: () => void;
   onOpenArScanner?: () => void;
+  onArPreviewProduct?: (product: Product, finishId?: string) => void;
 }
 
 type PriceRange = 'all' | 'under8' | '8to14' | '14to24' | 'over24';
@@ -197,6 +198,7 @@ function ProductCard({
   onToggleCompare,
   onQuickView,
   onAddToBag,
+  onArPreview,
 }: {
   product: Product;
   index: number;
@@ -206,6 +208,7 @@ function ProductCard({
   onToggleCompare: (id: string) => void;
   onQuickView: (product: Product, finishId: string) => void;
   onAddToBag: (payload: AddToBagPayload) => void;
+  onArPreview?: (product: Product, finishId: string) => void;
 }) {
   const { formatPrice } = useCurrency();
   const [selectedFinishIdx, setSelectedFinishIdx] = useState(0);
@@ -658,22 +661,45 @@ function ProductCard({
           </div>
         </motion.button>
 
-        <motion.button
-          type="button"
-          className={`compare-toggle-btn${isCompared ? ' is-active' : ''}`}
-          aria-pressed={isCompared}
-          aria-label={
-            isCompared
-              ? `Remove ${product.name} from comparison`
-              : `Compare ${product.name}`
-          }
-          onClick={() => onToggleCompare(product.id)}
-          whileHover={{ scale: 1.04, y: -1 }}
-          whileTap={{ scale: 0.92 }}
-          transition={CONTROL_SPRING}
-        >
-          {isCompared ? 'Comparing ✓' : 'Compare'}
-        </motion.button>
+        <div className="product-card-top-left">
+          <motion.button
+            type="button"
+            className={`compare-toggle-btn${isCompared ? ' is-active' : ''}`}
+            aria-pressed={isCompared}
+            aria-label={
+              isCompared
+                ? `Remove ${product.name} from comparison`
+                : `Compare ${product.name}`
+            }
+            onClick={() => onToggleCompare(product.id)}
+            whileHover={{ scale: 1.04, y: -1 }}
+            whileTap={{ scale: 0.92 }}
+            transition={CONTROL_SPRING}
+          >
+            {isCompared ? 'Comparing ✓' : 'Compare'}
+          </motion.button>
+
+          {onArPreview && (
+            <motion.button
+              type="button"
+              className="ar-preview-card-btn"
+              data-testid={`ar-preview-btn-${product.id}`}
+              aria-label={`AR Preview ${product.name} on your desk`}
+              title={`Place virtual ${product.name} on your desk in AR`}
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerMicroHapticTick();
+                onArPreview(product, activeFinish.id);
+              }}
+              whileHover={{ scale: 1.04, y: -1 }}
+              whileTap={{ scale: 0.92 }}
+              transition={CONTROL_SPRING}
+            >
+              <Box size={13} aria-hidden="true" />
+              <span>AR Preview</span>
+            </motion.button>
+          )}
+        </div>
 
         <motion.button
           type="button"
@@ -927,6 +953,7 @@ export function CatalogSection({
   onLogWater,
   onOpenHydrationDrawer,
   onOpenArScanner,
+  onArPreviewProduct,
 }: CatalogSectionProps) {
   const { formatPrice } = useCurrency();
   const [selectedVariety, setSelectedVariety] = useState<string>('all');
@@ -1527,6 +1554,7 @@ export function CatalogSection({
                   onToggleCompare={onToggleCompare}
                   onQuickView={onQuickView}
                   onAddToBag={onAddToBag}
+                  onArPreview={onArPreviewProduct}
                 />
               ))}
             </div>

@@ -412,6 +412,10 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [finderOpen, setFinderOpen] = useState<boolean>(false);
   const [arScannerOpen, setArScannerOpen] = useState<boolean>(false);
+  const [arPreviewTarget, setArPreviewTarget] = useState<{
+    product: Product;
+    finishId?: string;
+  } | null>(null);
   const [announcementVisible, setAnnouncementVisible] = useState<boolean>(true);
   const [launchRibbonRevealed, setLaunchRibbonRevealed] =
     useState<boolean>(false);
@@ -2717,7 +2721,14 @@ export default function App() {
             hydrationGoalMl={profile.dailyGoalMl}
             onLogWater={handleLogWater}
             onOpenHydrationDrawer={() => openProfileAt('overview')}
-            onOpenArScanner={() => setArScannerOpen(true)}
+            onOpenArScanner={() => {
+              setArPreviewTarget(null);
+              setArScannerOpen(true);
+            }}
+            onArPreviewProduct={(product, finishId) => {
+              setArPreviewTarget({ product, finishId });
+              setArScannerOpen(true);
+            }}
           />
         </div>
 
@@ -2757,7 +2768,10 @@ export default function App() {
           autoOpenArMode={autoOpenArMode}
           initialShowBoot={arInitialBoot}
           onConsumeAutoOpenAr={() => setAutoOpenArMode(null)}
-          onOpenArScanner={() => setArScannerOpen(true)}
+          onOpenArScanner={() => {
+            setArPreviewTarget(null);
+            setArScannerOpen(true);
+          }}
           onSyncFinish={(nextFinish: StudioFinishKey) => selectFinish(nextFinish)}
           onSyncSize={(nextSize, nextPrice) => selectSize(nextSize, nextPrice)}
           onSyncEngraving={({ enabled, text }) => {
@@ -3617,6 +3631,7 @@ export default function App() {
         initialFinishId={shareProductTarget?.finishId ?? null}
         profile={profile}
         hydration={hydration}
+        milestoneStats={milestoneStats}
         savedProducts={PRODUCTS.filter((p) => savedIds.has(p.id))}
         bottlesSaved={Math.max(
           12,
@@ -3754,10 +3769,15 @@ export default function App() {
         </div>
       )}
 
-      {/* AR Camera Bottle Scanner & Dimension Matcher */}
+      {/* AR Camera Bottle Scanner, Dimension Matcher & Desk Placement Preview */}
       <ARBottleScannerModal
         open={arScannerOpen}
-        onClose={() => setArScannerOpen(false)}
+        previewProduct={arPreviewTarget?.product ?? null}
+        previewFinishId={arPreviewTarget?.finishId ?? null}
+        onClose={() => {
+          setArScannerOpen(false);
+          setArPreviewTarget(null);
+        }}
         onQuickViewProduct={handleOpenQuickView}
         onAddToBag={handleAddCatalogProduct}
         onShowToast={showToast}

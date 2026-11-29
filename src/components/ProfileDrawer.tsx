@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CATEGORY_MAP, PRODUCTS, type Product } from '../data/products';
 import type {
   HydrationLog,
@@ -34,6 +34,7 @@ import {
   triggerAddToBagHaptic,
   triggerHeartBurstAnimation,
 } from '../utils/hapticFeedback';
+import { shareAchievementWithWebShare } from '../utils/achievementShareCard';
 
 export type ProfileTab = 'overview' | 'orders' | 'addresses' | 'wishlist';
 
@@ -102,12 +103,34 @@ export function ProfileDrawer({
   const [shareOpen, setShareOpen] = useState(false);
   const [shareInitialMode, setShareInitialMode] = useState<ShareMode>('progress');
   const [shareInitialProductId, setShareInitialProductId] = useState<string | null>(null);
+  const [sharingAchievement, setSharingAchievement] = useState(false);
+  const [achievementShareStatus, setAchievementShareStatus] = useState<string | null>(null);
+  const achievementStatusTimerRef = useRef<number | null>(null);
 
   const openShareStudio = (mode: ShareMode, productId: string | null = null) => {
     setShareInitialMode(mode);
     setShareInitialProductId(productId);
     setShareOpen(true);
   };
+
+  const showAchievementStatus = (msg: string) => {
+    setAchievementShareStatus(msg);
+    if (achievementStatusTimerRef.current !== null) {
+      window.clearTimeout(achievementStatusTimerRef.current);
+    }
+    achievementStatusTimerRef.current = window.setTimeout(() => {
+      setAchievementShareStatus(null);
+      achievementStatusTimerRef.current = null;
+    }, 3400);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (achievementStatusTimerRef.current !== null) {
+        window.clearTimeout(achievementStatusTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (open && initialTab) {
@@ -184,6 +207,31 @@ export function ProfileDrawer({
     12,
     Math.round(milestoneStats.totalMlAllTime / 500) + orders.length * 48
   );
+
+  const handleShareAchievement = async () => {
+    if (sharingAchievement) return;
+    setSharingAchievement(true);
+    try {
+      const result = await shareAchievementWithWebShare({
+        profile,
+        milestoneStats,
+        bottlesSaved,
+        memberTier,
+        aspect: 'square',
+        paletteId: 'glacial',
+      });
+      if (result.status === 'shared-file' || result.status === 'shared-text') {
+        showAchievementStatus(result.message);
+      } else if (result.status === 'fallback') {
+        openShareStudio('achievement');
+        showAchievementStatus(
+          'Opened your Waterholic achievement card ready to save or share.'
+        );
+      }
+    } finally {
+      setSharingAchievement(false);
+    }
+  };
 
   return (
     <>
@@ -436,6 +484,10 @@ export function ProfileDrawer({
                 recentlyUnlockedIds={recentlyUnlockedBadgeIds}
                 onLogWater={onLogWater}
                 onDismissCelebration={onDismissMilestoneCelebration}
+                onShareAchievement={() => void handleShareAchievement()}
+                onPreviewAchievementCard={() => openShareStudio('achievement')}
+                isSharingAchievement={sharingAchievement}
+                shareAchievementStatus={achievementShareStatus}
               />
 
               {/* Account Stats Summary */}
@@ -984,6 +1036,7 @@ export function ProfileDrawer({
         initialProductId={shareInitialProductId}
         profile={profile}
         hydration={hydration}
+        milestoneStats={milestoneStats}
         savedProducts={savedProducts}
         bottlesSaved={bottlesSaved}
         memberTier={memberTier}

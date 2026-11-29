@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Link2 } from 'lucide-react';
 import { CATEGORY_MAP, PRODUCTS, type Product } from '../data/products';
-import type { HydrationLog, UserProfile } from '../types/profile';
+import type {
+  HydrationLog,
+  HydrationMilestoneStats,
+  UserProfile,
+} from '../types/profile';
 import { getRecoloredBottleUrl } from '../utils/recolorBottle';
 import { useCurrency } from '../contexts/CurrencyContext';
+import {
+  buildAchievementSharePayload,
+  renderAchievementCardToCanvas,
+} from '../utils/achievementShareCard';
 
-export type ShareMode = 'progress' | 'product';
+export type ShareMode = 'progress' | 'achievement' | 'product';
 type ShareAspect = 'square' | 'portrait';
 type SharePaletteId = 'glacial' | 'ocean' | 'rose';
 
@@ -84,6 +92,7 @@ interface ShareHydrationModalProps {
   initialFinishId?: string | null;
   profile: UserProfile;
   hydration: HydrationLog;
+  milestoneStats?: HydrationMilestoneStats;
   savedProducts: Product[];
   bottlesSaved: number;
   memberTier: string;
@@ -230,6 +239,7 @@ export function ShareHydrationModal({
   initialFinishId = null,
   profile,
   hydration,
+  milestoneStats,
   savedProducts,
   bottlesSaved,
   memberTier,
@@ -424,6 +434,20 @@ export function ShareHydrationModal({
   const renderCanvas = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+
+    if (mode === 'achievement' && milestoneStats) {
+      renderAchievementCardToCanvas(canvas, {
+        profile,
+        milestoneStats,
+        bottlesSaved,
+        memberTier,
+        aspect,
+        paletteId,
+        caption,
+      });
+      return;
+    }
+
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -851,6 +875,7 @@ export function ShareHydrationModal({
     mode,
     profile,
     hydration,
+    milestoneStats,
     hydrationPct,
     remainingMl,
     bottlesSaved,
@@ -886,10 +911,24 @@ export function ShareHydrationModal({
   const handleDownload = async () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const achievementPayload =
+      mode === 'achievement' && milestoneStats
+        ? buildAchievementSharePayload({
+            profile,
+            milestoneStats,
+            bottlesSaved,
+            memberTier,
+            aspect,
+            paletteId,
+            caption,
+          })
+        : null;
     const fileName =
-      mode === 'progress'
-        ? `waterholic-hydration-${hydrationPct}pct.png`
-        : `waterholic-${selectedProduct.sku.toLowerCase()}.png`;
+      mode === 'achievement' && achievementPayload
+        ? achievementPayload.fileName
+        : mode === 'progress'
+          ? `waterholic-hydration-${hydrationPct}pct.png`
+          : `waterholic-${selectedProduct.sku.toLowerCase()}.png`;
 
     const blob = await getCanvasBlob();
     if (blob) {
@@ -971,18 +1010,37 @@ export function ShareHydrationModal({
 
   const handleNativeShare = async () => {
     const blob = await getCanvasBlob();
+    const achievementPayload =
+      mode === 'achievement' && milestoneStats
+        ? buildAchievementSharePayload({
+            profile,
+            milestoneStats,
+            bottlesSaved,
+            memberTier,
+            aspect,
+            paletteId,
+            caption,
+          })
+        : null;
+
     const fileName =
-      mode === 'progress'
-        ? `waterholic-hydration-${hydrationPct}pct.png`
-        : `waterholic-${selectedProduct.sku.toLowerCase()}.png`;
+      mode === 'achievement' && achievementPayload
+        ? achievementPayload.fileName
+        : mode === 'progress'
+          ? `waterholic-hydration-${hydrationPct}pct.png`
+          : `waterholic-${selectedProduct.sku.toLowerCase()}.png`;
     const shareTitle =
-      mode === 'progress'
-        ? 'Waterholic Hydration Card'
-        : `${selectedProduct.name} | Waterholic`;
+      mode === 'achievement' && achievementPayload
+        ? achievementPayload.title
+        : mode === 'progress'
+          ? 'Waterholic Hydration Card'
+          : `${selectedProduct.name} | Waterholic`;
     const shareText =
-      mode === 'progress'
-        ? `I'm at ${hydrationPct}% (${hydration.consumedMl} ml / ${profile.dailyGoalMl} ml) of my daily hydration goal with Waterholic!`
-        : `Check out the ${selectedProduct.name} (${activeFinish?.name ?? 'Signature'}) on Waterholic: ${directProductUrl}`;
+      mode === 'achievement' && achievementPayload
+        ? achievementPayload.text
+        : mode === 'progress'
+          ? `I'm at ${hydrationPct}% (${hydration.consumedMl} ml / ${profile.dailyGoalMl} ml) of my daily hydration goal with Waterholic!`
+          : `Check out the ${selectedProduct.name} (${activeFinish?.name ?? 'Signature'}) on Waterholic: ${directProductUrl}`;
 
     try {
       if (blob && navigator.share && navigator.canShare) {
@@ -994,7 +1052,13 @@ export function ShareHydrationModal({
             ...(mode === 'product' ? { url: directProductUrl } : {}),
             files: [file],
           });
-          showFeedback('Shared bottle preview & product link');
+          showFeedback(
+            mode === 'achievement'
+              ? 'Shared your Waterholic achievement card'
+              : mode === 'product'
+                ? 'Shared bottle preview & product link'
+                : 'Shared your hydration card'
+          );
           return;
         }
       }
@@ -1002,9 +1066,17 @@ export function ShareHydrationModal({
         await navigator.share({
           title: shareTitle,
           text: shareText,
-          ...(mode === 'product' ? { url: directProductUrl } : {}),
+          ...(mode === 'product'
+            ? { url: directProductUrl }
+            : achievementPayload
+              ? { url: achievementPayload.url }
+              : {}),
         });
-        showFeedback('Shared direct product link');
+        showFeedback(
+          mode === 'achievement'
+            ? 'Shared your hydration achievements'
+            : 'Shared direct product link'
+        );
         return;
       }
     } catch (err) {
@@ -1021,6 +1093,9 @@ export function ShareHydrationModal({
     }
 
     await handleDownload();
+    if (mode === 'achievement') {
+      showFeedback('Browser share sheet unavailable. Achievement PNG card downloaded.');
+    }
   };
 
   if (!open) return null;
@@ -1041,7 +1116,11 @@ export function ShareHydrationModal({
           <div>
             <span className="footer-doc-kicker">Canvas Card Studio</span>
             <h2 id="share-hydration-title" className="share-modal-title">
-              {mode === 'product' ? 'Share Product & Preview' : 'Share your Hydration'}
+              {mode === 'achievement'
+                ? 'Share Hydration Achievements'
+                : mode === 'product'
+                  ? 'Share Product & Preview'
+                  : 'Share your Hydration'}
             </h2>
           </div>
           <button
@@ -1064,9 +1143,11 @@ export function ShareHydrationModal({
                 ref={canvasRef}
                 className="share-canvas-el"
                 aria-label={
-                  mode === 'progress'
-                    ? `Shareable daily hydration progress card showing ${hydrationPct}% of daily goal`
-                    : `Shareable Waterholic favorite product card for ${selectedProduct.name}`
+                  mode === 'achievement'
+                    ? 'Shareable Waterholic hydration milestones and unlocked badges card'
+                    : mode === 'progress'
+                      ? `Shareable daily hydration progress card showing ${hydrationPct}% of daily goal`
+                      : `Shareable Waterholic favorite product card for ${selectedProduct.name}`
                 }
               />
               {imgLoading && mode === 'product' && (
@@ -1085,7 +1166,11 @@ export function ShareHydrationModal({
             {/* Mode Segmented Toggle */}
             <div className="share-control-group">
               <span className="share-control-label">Card Type</span>
-              <div className="share-segmented" role="tablist" aria-label="Share card mode">
+              <div
+                className={`share-segmented${milestoneStats ? ' is-three' : ''}`}
+                role="tablist"
+                aria-label="Share card mode"
+              >
                 <button
                   type="button"
                   role="tab"
@@ -1095,6 +1180,17 @@ export function ShareHydrationModal({
                 >
                   Daily Progress
                 </button>
+                {milestoneStats && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === 'achievement'}
+                    className={`share-seg-btn${mode === 'achievement' ? ' is-active' : ''}`}
+                    onClick={() => setMode('achievement')}
+                  >
+                    Achievements
+                  </button>
+                )}
                 <button
                   type="button"
                   role="tab"
@@ -1102,7 +1198,7 @@ export function ShareHydrationModal({
                   className={`share-seg-btn${mode === 'product' ? ' is-active' : ''}`}
                   onClick={() => setMode('product')}
                 >
-                  Favorite Product
+                  Favorite Bottle
                 </button>
               </div>
             </div>
@@ -1275,9 +1371,11 @@ export function ShareHydrationModal({
                 maxLength={84}
                 className="share-caption-input"
                 placeholder={
-                  mode === 'progress'
-                    ? 'e.g. Staying hydrated through finals week'
-                    : 'e.g. My everyday carry bottle'
+                  mode === 'achievement'
+                    ? 'e.g. 7-day hydration streak unlocked'
+                    : mode === 'progress'
+                      ? 'e.g. Staying hydrated through finals week'
+                      : 'e.g. My everyday carry bottle'
                 }
                 value={caption}
                 onChange={(e) => setCaption(e.target.value)}
@@ -1289,9 +1387,17 @@ export function ShareHydrationModal({
               <button
                 type="button"
                 className="btn btn-primary share-primary-cta"
-                onClick={mode === 'product' ? handleNativeShare : handleDownload}
+                onClick={
+                  mode === 'product' || mode === 'achievement'
+                    ? handleNativeShare
+                    : handleDownload
+                }
               >
-                {mode === 'product' ? 'Share Preview & Link' : 'Download PNG'}
+                {mode === 'achievement'
+                  ? 'Share Achievement Card'
+                  : mode === 'product'
+                    ? 'Share Preview & Link'
+                    : 'Download PNG'}
               </button>
               <div className="share-secondary-row">
                 <button

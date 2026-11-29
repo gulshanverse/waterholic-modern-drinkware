@@ -53,7 +53,7 @@ export interface BottleMatchSuggestion {
   matchedTraits: string[];
 }
 
-function parseCapacityToMl(label: string): number | null {
+export function parseCapacityToMl(label: string): number | null {
   const s = label.toLowerCase();
   const mlMatch = s.match(/(\d+(?:\.\d+)?)\s*ml\b/);
   if (mlMatch) return Math.round(parseFloat(mlMatch[1]));
@@ -67,7 +67,7 @@ function parseCapacityToMl(label: string): number | null {
   return null;
 }
 
-function estimateVesselDimensionsFromMl(
+export function estimateVesselDimensionsFromMl(
   ml: number,
   category: CategoryId
 ): { heightCm: number; diameterCm: number } {
