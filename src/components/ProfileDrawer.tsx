@@ -29,7 +29,7 @@ import {
   normalizeCountryCode,
   type CountryCode,
 } from '../utils/currency';
-import { ArrowRight, Cloud, Download, Gift, Globe, LogIn, LogOut, Truck } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ClipboardList, Cloud, Download, Gift, Globe, LogIn, LogOut, Truck } from 'lucide-react';
 import {
   triggerAddToBagHaptic,
   triggerHeartBurstAnimation,
@@ -865,6 +865,22 @@ export function ProfileDrawer({
                                   {item.gift.message?.trim()
                                     ? `: “${item.gift.message.trim()}”`
                                     : ''}
+                                </span>
+                              </div>
+                            )}
+                            {item.specialInstructions?.trim() && (
+                              <div className="order-mini-note">
+                                <ClipboardList size={12} aria-hidden="true" />
+                                <span>
+                                  Instructions: {item.specialInstructions.trim()}
+                                </span>
+                              </div>
+                            )}
+                            {item.allergyInfo?.trim() && (
+                              <div className="order-mini-note is-allergy">
+                                <AlertTriangle size={12} aria-hidden="true" />
+                                <span>
+                                  Allergy Info: {item.allergyInfo.trim()}
                                 </span>
                               </div>
                             )}

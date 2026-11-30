@@ -17645,6 +17645,199 @@ h4 {
   color: #34d399;
 }
 
+/* Per-Item Special Instructions & Allergy Information Notes */
+.bag-notes-section {
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 180ms var(--ease-out), background-color 180ms var(--ease-out);
+}
+
+.bag-notes-section.has-allergy {
+  border-color: color-mix(in srgb, #d97706 50%, var(--border));
+  background: color-mix(in srgb, #f59e0b 5%, var(--bg));
+}
+
+.bag-notes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bag-notes-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.bag-notes-title svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.bag-notes-section.has-allergy .bag-notes-title svg {
+  color: #d97706;
+}
+
+[data-theme='dark'] .bag-notes-section.has-allergy .bag-notes-title svg {
+  color: #fbbf24;
+}
+
+.bag-notes-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--surface-elevated, rgba(15, 23, 42, 0.05));
+  border: 1px solid var(--border);
+}
+
+.bag-notes-tab {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 8px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.bag-notes-tab:hover {
+  color: var(--text-primary);
+}
+
+.bag-notes-tab.is-active {
+  background: var(--bg-surface, var(--surface));
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.bag-notes-tab.is-flagged {
+  color: #b45309;
+}
+
+[data-theme='dark'] .bag-notes-tab.is-flagged {
+  color: #fbbf24;
+}
+
+.bag-notes-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.bag-notes-textarea {
+  min-height: 54px;
+  resize: vertical;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.bag-notes-other-summary {
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.bag-notes-other-summary strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.bag-notes-other-summary .is-allergy,
+.bag-notes-other-summary .is-allergy strong {
+  color: #b45309;
+}
+
+[data-theme='dark'] .bag-notes-other-summary .is-allergy,
+[data-theme='dark'] .bag-notes-other-summary .is-allergy strong {
+  color: #fbbf24;
+}
+
+.checkout-note-line {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.checkout-note-line span {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.checkout-note-line.is-allergy,
+.checkout-note-line.is-allergy span {
+  color: #b45309;
+}
+
+[data-theme='dark'] .checkout-note-line.is-allergy,
+[data-theme='dark'] .checkout-note-line.is-allergy span {
+  color: #fbbf24;
+}
+
+.receipt-item-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.receipt-item-note {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.receipt-item-note.is-allergy {
+  color: #b45309;
+  font-weight: 500;
+}
+
+[data-theme='dark'] .receipt-item-note.is-allergy {
+  color: #fbbf24;
+}
+
+.order-mini-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.order-mini-note svg {
+  margin-top: 2px;
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.order-mini-note.is-allergy,
+.order-mini-note.is-allergy svg {
+  color: #b45309;
+}
+
+[data-theme='dark'] .order-mini-note.is-allergy,
+[data-theme='dark'] .order-mini-note.is-allergy svg {
+  color: #fbbf24;
+}
+
 /* Reduced Motion Respect (taste-skill Section 6.B & emil-design-eng) */
 @media (prefers-reduced-motion: reduce) {
   html {

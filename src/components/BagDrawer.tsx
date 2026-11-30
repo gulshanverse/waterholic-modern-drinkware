@@ -2,11 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import gsap from 'gsap';
 import QRCode from 'qrcode';
 import {
+  AlertTriangle,
   Building2,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ClipboardList,
   CreditCard,
   Download,
   Gift,
@@ -75,6 +77,11 @@ export interface BagItemGiftOptions {
 
 export type GiftOptions = BagItemGiftOptions;
 
+export interface BagItemFulfillmentNotes {
+  specialInstructions?: string;
+  allergyInfo?: string;
+}
+
 export interface BagLineItem {
   key: string;
   productId: string;
@@ -91,11 +98,14 @@ export interface BagLineItem {
   gift?: BagItemGiftOptions;
   giftWrapping?: boolean;
   giftMessage?: string;
+  specialInstructions?: string;
+  allergyInfo?: string;
 }
 
 export const GIFT_WRAP_UNIT_FEE = 2;
 const MAX_GIFT_MESSAGE_LENGTH = 180;
 const MAX_RECIPIENT_LENGTH = 60;
+export const MAX_FULFILLMENT_NOTE_LENGTH = 240;
 
 export const GIFT_WRAP_OPTIONS: {
   id: Exclude<GiftWrapStyleId, 'none'>;
@@ -156,6 +166,7 @@ interface BagDrawerProps {
   onClose: () => void;
   onUpdateQty: (key: string, delta: number) => void;
   onUpdateItemGift: (key: string, gift: BagItemGiftOptions | undefined) => void;
+  onUpdateItemNotes: (key: string, notes: BagItemFulfillmentNotes) => void;
   onRemoveItem: (key: string) => void;
   onClearBag: () => void;
   onOrderPlaced: (order: OrderRecord) => void;
@@ -189,6 +200,7 @@ export function BagDrawer({
   onClose,
   onUpdateQty,
   onUpdateItemGift,
+  onUpdateItemNotes,
   onRemoveItem,
   onClearBag,
   onOrderPlaced,
@@ -250,6 +262,9 @@ export function BagDrawer({
   const [confirmedEta, setConfirmedEta] = useState<string>('');
   const [expandedGiftKeys, setExpandedGiftKeys] = useState<
     Record<string, boolean>
+  >({});
+  const [noteTabByKey, setNoteTabByKey] = useState<
+    Record<string, 'instructions' | 'allergy'>
   >({});
 
   // GSAP Payment Processing -> Success Confirmation transition state
@@ -470,6 +485,11 @@ export function BagDrawer({
     const recipient = (item.gift?.recipientName ?? '').trim();
     return hasWrap || Boolean(msg) || Boolean(recipient);
   });
+  const notedItems = items.filter(
+    (item) =>
+      Boolean(item.specialInstructions?.trim()) ||
+      Boolean(item.allergyInfo?.trim())
+  );
 
   const discountedSubtotal = Math.max(0, subtotal - discountAmount);
   const totalCount = items.reduce((sum, item) => sum + item.qty, 0);
@@ -766,15 +786,33 @@ export function BagDrawer({
         const trimmedRecipient = (item.gift?.recipientName ?? '')
           .trim()
           .slice(0, MAX_RECIPIENT_LENGTH);
+        const trimmedInstructions = (item.specialInstructions ?? '')
+          .trim()
+          .slice(0, MAX_FULFILLMENT_NOTE_LENGTH);
+        const trimmedAllergy = (item.allergyInfo ?? '')
+          .trim()
+          .slice(0, MAX_FULFILLMENT_NOTE_LENGTH);
+
+        const baseItem: BagLineItem = { ...item };
+        if (trimmedInstructions) {
+          baseItem.specialInstructions = trimmedInstructions;
+        } else {
+          delete baseItem.specialInstructions;
+        }
+        if (trimmedAllergy) {
+          baseItem.allergyInfo = trimmedAllergy;
+        } else {
+          delete baseItem.allergyInfo;
+        }
+
         if (!hasWrap && !trimmedMsg && !trimmedRecipient) {
-          const rest = { ...item };
-          delete rest.gift;
-          delete rest.giftWrapping;
-          delete rest.giftMessage;
-          return rest;
+          delete baseItem.gift;
+          delete baseItem.giftWrapping;
+          delete baseItem.giftMessage;
+          return baseItem;
         }
         return {
-          ...item,
+          ...baseItem,
           giftWrapping: hasWrap,
           giftMessage: trimmedMsg,
           gift: {
@@ -1091,13 +1129,25 @@ export function BagDrawer({
                       ? (item.gift.wrapFee || GIFT_WRAP_UNIT_FEE) * item.qty
                       : 0;
                   return (
-                    <div key={item.key} className="receipt-item-row tabular-nums">
-                      <span>
-                        {item.qty}× {item.name} ({item.finishName})
-                      </span>
-                      <strong>
-                        {formatPrice(item.price * item.qty + wrapFee)}
-                      </strong>
+                    <div key={item.key} className="receipt-item-entry">
+                      <div className="receipt-item-row tabular-nums">
+                        <span>
+                          {item.qty}× {item.name} ({item.finishName})
+                        </span>
+                        <strong>
+                          {formatPrice(item.price * item.qty + wrapFee)}
+                        </strong>
+                      </div>
+                      {item.specialInstructions?.trim() && (
+                        <div className="receipt-item-note">
+                          Note: {item.specialInstructions.trim()}
+                        </div>
+                      )}
+                      {item.allergyInfo?.trim() && (
+                        <div className="receipt-item-note is-allergy">
+                          Allergy Info: {item.allergyInfo.trim()}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1309,6 +1359,37 @@ export function BagDrawer({
                         {item.gift?.message.trim() && (
                           <p className="checkout-gift-quote">
                             “{item.gift.message.trim()}”
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {notedItems.length > 0 && (
+                <div className="checkout-gift-summary">
+                  <div className="checkout-gift-summary-head">
+                    <ClipboardList size={14} aria-hidden="true" />
+                    <span>
+                      Fulfillment &amp; Allergy Notes ({notedItems.length})
+                    </span>
+                  </div>
+                  <div className="checkout-gift-list">
+                    {notedItems.map((item) => (
+                      <div key={item.key} className="checkout-gift-item">
+                        <div className="checkout-gift-item-title">
+                          <strong>{item.name}</strong>
+                        </div>
+                        {item.specialInstructions?.trim() && (
+                          <p className="checkout-note-line">
+                            <span>Instructions:</span>{' '}
+                            {item.specialInstructions.trim()}
+                          </p>
+                        )}
+                        {item.allergyInfo?.trim() && (
+                          <p className="checkout-note-line is-allergy">
+                            <span>Allergy Info:</span> {item.allergyInfo.trim()}
                           </p>
                         )}
                       </div>
@@ -2035,6 +2116,131 @@ export function BagDrawer({
                         </div>
                       )}
                     </div>
+
+                    {/* Per-Item Special Instructions & Allergy Information Text Area */}
+                    {(() => {
+                      const activeNoteTab =
+                        noteTabByKey[item.key] ?? 'instructions';
+                      const instructionsVal = item.specialInstructions ?? '';
+                      const allergyVal = item.allergyInfo ?? '';
+                      const activeValue =
+                        activeNoteTab === 'allergy'
+                          ? allergyVal
+                          : instructionsVal;
+                      const isAllergyTab = activeNoteTab === 'allergy';
+                      const hasAllergyNote = Boolean(allergyVal.trim());
+                      const hasInstructionNote = Boolean(instructionsVal.trim());
+
+                      return (
+                        <div
+                          className={`bag-notes-section${hasAllergyNote ? ' has-allergy' : ''}`}
+                        >
+                          <div className="bag-notes-header">
+                            <div className="bag-notes-title">
+                              {isAllergyTab ? (
+                                <AlertTriangle size={13} aria-hidden="true" />
+                              ) : (
+                                <ClipboardList size={13} aria-hidden="true" />
+                              )}
+                              <span>Fulfillment &amp; Allergy Notes</span>
+                            </div>
+                            <div
+                              className="bag-notes-tabs"
+                              role="tablist"
+                              aria-label={`Notes type for ${item.name}`}
+                            >
+                              <button
+                                type="button"
+                                role="tab"
+                                aria-selected={!isAllergyTab}
+                                className={`bag-notes-tab${!isAllergyTab ? ' is-active' : ''}`}
+                                onClick={() =>
+                                  setNoteTabByKey((prev) => ({
+                                    ...prev,
+                                    [item.key]: 'instructions',
+                                  }))
+                                }
+                              >
+                                Special Instructions
+                                {hasInstructionNote ? ' *' : ''}
+                              </button>
+                              <button
+                                type="button"
+                                role="tab"
+                                aria-selected={isAllergyTab}
+                                className={`bag-notes-tab${isAllergyTab ? ' is-active' : ''}${hasAllergyNote ? ' is-flagged' : ''}`}
+                                onClick={() =>
+                                  setNoteTabByKey((prev) => ({
+                                    ...prev,
+                                    [item.key]: 'allergy',
+                                  }))
+                                }
+                              >
+                                Allergy Info{hasAllergyNote ? ' *' : ''}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="bag-notes-field">
+                            <div className="gift-field-head">
+                              <label
+                                htmlFor={`item-note-${activeNoteTab}-${item.key}`}
+                              >
+                                {isAllergyTab
+                                  ? 'Allergy Information (Kitchen / Fulfillment)'
+                                  : 'Special Instructions (Kitchen / Fulfillment)'}
+                              </label>
+                              <span className="gift-char-count tabular-nums">
+                                {activeValue.length}/{MAX_FULFILLMENT_NOTE_LENGTH}
+                              </span>
+                            </div>
+                            <textarea
+                              id={`item-note-${activeNoteTab}-${item.key}`}
+                              className="gift-textarea bag-notes-textarea"
+                              rows={2}
+                              maxLength={MAX_FULFILLMENT_NOTE_LENGTH}
+                              placeholder={
+                                isAllergyTab
+                                  ? 'Specify allergies or material sensitivities (e.g. citrus-free, latex/silicone-free seal, fragrance-free packing)...'
+                                  : 'Add special preparation or packing instructions for our fulfillment team...'
+                              }
+                              value={activeValue}
+                              onChange={(e) => {
+                                const nextVal = e.target.value.slice(
+                                  0,
+                                  MAX_FULFILLMENT_NOTE_LENGTH
+                                );
+                                onUpdateItemNotes(item.key, {
+                                  specialInstructions: isAllergyTab
+                                    ? instructionsVal
+                                    : nextVal,
+                                  allergyInfo: isAllergyTab
+                                    ? nextVal
+                                    : allergyVal,
+                                });
+                              }}
+                            />
+                          </div>
+
+                          {((isAllergyTab && hasInstructionNote) ||
+                            (!isAllergyTab && hasAllergyNote)) && (
+                            <div className="bag-notes-other-summary">
+                              {isAllergyTab ? (
+                                <span>
+                                  <strong>Special Instructions:</strong>{' '}
+                                  {instructionsVal.trim()}
+                                </span>
+                              ) : (
+                                <span className="is-allergy">
+                                  <strong>Allergy Info:</strong>{' '}
+                                  {allergyVal.trim()}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })}

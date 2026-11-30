@@ -183,7 +183,7 @@
         },
         "items": {
           "type": "array",
-          "description": "Bounded array of ordered line items (max 50), each optionally including gift wrapping style and personalized gift message (<= 180 chars)."
+          "description": "Bounded array of ordered line items (max 50), each optionally including gift wrapping style, personalized gift message (<= 180 chars), specialInstructions (<= 240 chars), and allergyInfo (<= 240 chars)."
         },
         "subtotal": {
           "type": "number"

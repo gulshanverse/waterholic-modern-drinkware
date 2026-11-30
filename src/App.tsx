@@ -23,6 +23,7 @@ import {
 import { ProductModal } from './components/ProductModal';
 import {
   BagDrawer,
+  type BagItemFulfillmentNotes,
   type BagItemGiftOptions,
   type BagLineItem,
 } from './components/BagDrawer';
@@ -1681,6 +1682,33 @@ export default function App() {
             giftWrapping: Boolean(gift.giftWrap),
             giftMessage: gift.message,
           };
+        })
+      );
+    },
+    []
+  );
+
+  const updateBagItemNotes = useCallback(
+    (key: string, notes: BagItemFulfillmentNotes) => {
+      setBag((prev) =>
+        prev.map((item) => {
+          if (item.key !== key) return item;
+          const next = { ...item };
+          if (typeof notes.specialInstructions === 'string') {
+            if (notes.specialInstructions.length > 0) {
+              next.specialInstructions = notes.specialInstructions;
+            } else {
+              delete next.specialInstructions;
+            }
+          }
+          if (typeof notes.allergyInfo === 'string') {
+            if (notes.allergyInfo.length > 0) {
+              next.allergyInfo = notes.allergyInfo;
+            } else {
+              delete next.allergyInfo;
+            }
+          }
+          return next;
         })
       );
     },
@@ -3891,6 +3919,7 @@ export default function App() {
         onClose={() => setDrawerOpen(false)}
         onUpdateQty={updateBagQty}
         onUpdateItemGift={updateBagItemGift}
+        onUpdateItemNotes={updateBagItemNotes}
         onRemoveItem={removeBagItem}
         onClearBag={() => setBag([])}
         onOrderPlaced={handleOrderPlaced}

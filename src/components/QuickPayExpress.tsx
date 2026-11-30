@@ -288,15 +288,31 @@ export function QuickPayExpress({
       const trimmedRecipient = (item.gift?.recipientName ?? '')
         .trim()
         .slice(0, 60);
+      const trimmedInstructions = (item.specialInstructions ?? '')
+        .trim()
+        .slice(0, 240);
+      const trimmedAllergy = (item.allergyInfo ?? '').trim().slice(0, 240);
+
+      const baseItem: BagLineItem = { ...item };
+      if (trimmedInstructions) {
+        baseItem.specialInstructions = trimmedInstructions;
+      } else {
+        delete baseItem.specialInstructions;
+      }
+      if (trimmedAllergy) {
+        baseItem.allergyInfo = trimmedAllergy;
+      } else {
+        delete baseItem.allergyInfo;
+      }
+
       if (!hasWrap && !trimmedMsg && !trimmedRecipient) {
-        const rest = { ...item };
-        delete rest.gift;
-        delete rest.giftWrapping;
-        delete rest.giftMessage;
-        return rest;
+        delete baseItem.gift;
+        delete baseItem.giftWrapping;
+        delete baseItem.giftMessage;
+        return baseItem;
       }
       return {
-        ...item,
+        ...baseItem,
         giftWrapping: hasWrap,
         giftMessage: trimmedMsg,
         gift: {

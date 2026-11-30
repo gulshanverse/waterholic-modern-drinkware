@@ -544,6 +544,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 : 0,
             };
           }
+          const cleanInstructions = (item.specialInstructions ?? '')
+            .trim()
+            .slice(0, 240);
+          if (cleanInstructions) {
+            base.specialInstructions = cleanInstructions;
+          }
+          const cleanAllergy = (item.allergyInfo ?? '').trim().slice(0, 240);
+          if (cleanAllergy) {
+            base.allergyInfo = cleanAllergy;
+          }
           return base;
         });
 
