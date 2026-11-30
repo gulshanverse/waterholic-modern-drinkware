@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioLines,
+  Bell,
   Compass,
   Droplets,
   ExternalLink,
@@ -17,6 +18,18 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { triggerMicroHapticTick } from '../utils/hapticFeedback';
+import { HydrationVoiceRemindersPanel } from './HydrationVoiceRemindersPanel';
+import {
+  buildHydrationAlertScript,
+  computeNextReminderTime,
+  getActiveWindowForDate,
+  isSpeechSynthesisSupported,
+  loadVoiceReminderConfig,
+  saveVoiceReminderConfig,
+  speakHydrationVoiceAlert,
+  stopHydrationVoiceAlert,
+  type HydrationVoiceReminderConfig,
+} from '../utils/hydrationVoiceReminders';
 
 type ChatModelId = 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite';
 type GroundingMode = 'none' | 'search' | 'maps';
@@ -304,11 +317,34 @@ export function AiConciergeDrawer({
 }: AiConciergeDrawerProps) {
   const { user, cloudChatHistory, saveChatTurnToCloud } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<'chat' | 'voice'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'voice' | 'reminders'>('chat');
   const [model, setModel] = useState<ChatModelId>('gemini-4-hydrogen');
   const [groundingMode, setGroundingMode] = useState<GroundingMode>('none');
   const [input, setInput] = useState<string>('');
   const [sending, setSending] = useState<boolean>(false);
+
+  // Browser Speech Synthesis Hydration Reminder state (persists & runs even when drawer is closed)
+  const [speechSynthesisSupported] = useState<boolean>(() =>
+    isSpeechSynthesisSupported()
+  );
+  const [reminderConfig, setReminderConfig] =
+    useState<HydrationVoiceReminderConfig>(() => loadVoiceReminderConfig());
+  const [ttsVoices, setTtsVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [isSpeakingReminder, setIsSpeakingReminder] = useState<boolean>(false);
+  const [lastReminderAt, setLastReminderAt] = useState<Date | null>(null);
+  const [reminderAnchorMs, setReminderAnchorMs] = useState<number>(() =>
+    Date.now()
+  );
+  const [reminderClockTick, setReminderClockTick] = useState<number>(0);
+
+  const reminderAnchorRef = useRef<number>(reminderAnchorMs);
+  const firedCustomSlotsRef = useRef<Set<string>>(new Set());
+  const hydrationProgressRef = useRef<{ consumedMl: number; dailyGoalMl: number }>({
+    consumedMl,
+    dailyGoalMl,
+  });
+  const voiceBusyRef = useRef<boolean>(false);
+  const ttsVoicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome-1',
@@ -467,9 +503,183 @@ export function AiConciergeDrawer({
   }, [open, voiceState]);
 
   useEffect(() => {
+    hydrationProgressRef.current = { consumedMl, dailyGoalMl };
+  }, [consumedMl, dailyGoalMl]);
+
+  useEffect(() => {
+    voiceBusyRef.current = voiceState === 'live' || speechListening;
+  }, [voiceState, speechListening]);
+
+  useEffect(() => {
+    reminderAnchorRef.current = reminderAnchorMs;
+  }, [reminderAnchorMs]);
+
+  useEffect(() => {
+    ttsVoicesRef.current = ttsVoices;
+  }, [ttsVoices]);
+
+  // Load available Browser Speech Synthesis voices
+  useEffect(() => {
+    if (!speechSynthesisSupported) return;
+    const synth = window.speechSynthesis;
+
+    const loadVoices = () => {
+      const list = synth.getVoices();
+      if (!list || list.length === 0) return;
+      const userLang = (
+        typeof navigator !== 'undefined' && navigator.language
+          ? navigator.language
+          : 'en'
+      )
+        .toLowerCase()
+        .slice(0, 2);
+
+      const sorted = [...list].sort((a, b) => {
+        const aMatch = a.lang.toLowerCase().startsWith(userLang) ? 0 : 1;
+        const bMatch = b.lang.toLowerCase().startsWith(userLang) ? 0 : 1;
+        if (aMatch !== bMatch) return aMatch - bMatch;
+        if (a.default !== b.default) return a.default ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+      setTtsVoices(sorted);
+    };
+
+    loadVoices();
+    synth.addEventListener?.('voiceschanged', loadVoices);
+    return () => {
+      synth.removeEventListener?.('voiceschanged', loadVoices);
+    };
+  }, [speechSynthesisSupported]);
+
+  const speakScheduledOrTestReminder = useCallback(
+    (cfg: HydrationVoiceReminderConfig, mode: 'test' | 'scheduled') => {
+      const now = new Date();
+      const { consumedMl: currentConsumed, dailyGoalMl: currentGoal } =
+        hydrationProgressRef.current;
+      const script = buildHydrationAlertScript({
+        config: cfg,
+        consumedMl: currentConsumed,
+        dailyGoalMl: currentGoal,
+        now,
+      });
+
+      const started = speakHydrationVoiceAlert({
+        text: script,
+        voiceURI: cfg.voiceURI,
+        rate: cfg.rate,
+        volume: cfg.volume,
+        voices: ttsVoicesRef.current,
+        onStart: () => setIsSpeakingReminder(true),
+        onEnd: () => setIsSpeakingReminder(false),
+        onError: () => setIsSpeakingReminder(false),
+      });
+
+      if (mode === 'scheduled') {
+        setLastReminderAt(now);
+        onShowToast('Hydration Reminder: Time to take a sip of water!');
+      } else if (!started) {
+        onShowToast('Speech Synthesis is unavailable in this browser');
+      }
+    },
+    [onShowToast]
+  );
+
+  // Background periodic & exact-time Hydration Voice Alert scheduler
+  useEffect(() => {
+    if (!reminderConfig.enabled) return;
+
+    const checkSchedule = () => {
+      const now = new Date();
+      setReminderClockTick((t) => t + 1);
+
+      if (voiceBusyRef.current) return;
+
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      const currentHHMM = `${hh}:${mm}`;
+      const dateKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+      const slotKey = `${dateKey} ${currentHHMM}`;
+
+      // 1. Exact custom clock-time alerts
+      if (
+        reminderConfig.customTimes.includes(currentHHMM) &&
+        !firedCustomSlotsRef.current.has(slotKey)
+      ) {
+        firedCustomSlotsRef.current.add(slotKey);
+        const nowMs = now.getTime();
+        reminderAnchorRef.current = nowMs;
+        setReminderAnchorMs(nowMs);
+        speakScheduledOrTestReminder(reminderConfig, 'scheduled');
+        return;
+      }
+
+      // 2. Periodic interval alerts within enabled time-of-day windows
+      const activeWin = getActiveWindowForDate(reminderConfig, now);
+      if (!activeWin) return;
+
+      const intervalMs = Math.max(15, reminderConfig.intervalMinutes) * 60_000;
+      if (now.getTime() - reminderAnchorRef.current >= intervalMs) {
+        const nowMs = now.getTime();
+        reminderAnchorRef.current = nowMs;
+        setReminderAnchorMs(nowMs);
+        speakScheduledOrTestReminder(reminderConfig, 'scheduled');
+      }
+    };
+
+    const timerId = window.setInterval(checkSchedule, 15_000);
+    return () => {
+      window.clearInterval(timerId);
+    };
+  }, [reminderConfig, speakScheduledOrTestReminder]);
+
+  const handleUpdateReminderConfig = useCallback(
+    (next: HydrationVoiceReminderConfig) => {
+      setReminderConfig((prev) => {
+        if (prev.intervalMinutes !== next.intervalMinutes && next.enabled) {
+          const nowMs = Date.now();
+          reminderAnchorRef.current = nowMs;
+          setReminderAnchorMs(nowMs);
+        }
+        saveVoiceReminderConfig(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleToggleReminders = useCallback(
+    (enabled: boolean) => {
+      const nowMs = Date.now();
+      reminderAnchorRef.current = nowMs;
+      setReminderAnchorMs(nowMs);
+
+      setReminderConfig((prev) => {
+        const next = { ...prev, enabled };
+        saveVoiceReminderConfig(next);
+        return next;
+      });
+
+      if (!enabled) {
+        stopHydrationVoiceAlert();
+        setIsSpeakingReminder(false);
+        onShowToast('Hydration voice reminders paused');
+      } else {
+        onShowToast('Hydration voice reminders scheduled');
+      }
+    },
+    [onShowToast]
+  );
+
+  const nextScheduledAlert = useMemo(() => {
+    void reminderClockTick;
+    return computeNextReminderTime(reminderConfig, reminderAnchorMs, new Date());
+  }, [reminderConfig, reminderAnchorMs, reminderClockTick]);
+
+  useEffect(() => {
     return () => {
       stopLiveVoice();
       stopVoiceActivation(true);
+      stopHydrationVoiceAlert();
     };
   }, []);
 
@@ -1048,7 +1258,7 @@ export function AiConciergeDrawer({
             </span>
             <div>
               <h2>Waterholic AI Concierge</h2>
-              <p>Hydration Coach · Search & Maps · Live Voice</p>
+              <p>Hydration Coach · Live Voice · Voice Alerts</p>
             </div>
           </div>
           <div className="concierge-head-actions">
@@ -1088,7 +1298,7 @@ export function AiConciergeDrawer({
           </div>
         </div>
 
-        {/* Mode Switcher Tabs: Smart Chat vs Live Voice */}
+        {/* Mode Switcher Tabs: Smart Chat, Live Voice, Hydration Voice Reminders */}
         <div className="concierge-tabs" role="tablist">
           <button
             type="button"
@@ -1098,7 +1308,7 @@ export function AiConciergeDrawer({
             onClick={() => setActiveTab('chat')}
           >
             <MessageSquare size={15} aria-hidden="true" />
-            Smart Chat & Grounding
+            Smart Chat
           </button>
           <button
             type="button"
@@ -1108,7 +1318,19 @@ export function AiConciergeDrawer({
             onClick={() => setActiveTab('voice')}
           >
             <Volume2 size={15} aria-hidden="true" />
-            Live Voice Call
+            Live Voice
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'reminders'}
+            className={`concierge-tab${activeTab === 'reminders' ? ' is-active' : ''}${
+              reminderConfig.enabled ? ' has-active-reminders' : ''
+            }`}
+            onClick={() => setActiveTab('reminders')}
+          >
+            <Bell size={15} aria-hidden="true" />
+            Reminders
           </button>
         </div>
 
@@ -1367,6 +1589,24 @@ export function AiConciergeDrawer({
               </button>
             </form>
           </>
+        ) : activeTab === 'reminders' ? (
+          <HydrationVoiceRemindersPanel
+            config={reminderConfig}
+            speechSynthesisSupported={speechSynthesisSupported}
+            voices={ttsVoices}
+            isSpeaking={isSpeakingReminder}
+            nextAlert={nextScheduledAlert}
+            lastAlertAt={lastReminderAt}
+            onUpdateConfig={handleUpdateReminderConfig}
+            onToggleEnabled={handleToggleReminders}
+            onTestSpeak={() =>
+              speakScheduledOrTestReminder(reminderConfig, 'test')
+            }
+            onStopSpeak={() => {
+              stopHydrationVoiceAlert();
+              setIsSpeakingReminder(false);
+            }}
+          />
         ) : (
           /* Real-Time Bidirectional Live Voice Interface (gemini-3.8-live) */
           <div className="concierge-voice-pane">
