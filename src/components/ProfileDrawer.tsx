@@ -29,7 +29,7 @@ import {
   normalizeCountryCode,
   type CountryCode,
 } from '../utils/currency';
-import { AlertTriangle, ArrowRight, ClipboardList, Cloud, Download, Gift, Globe, LogIn, LogOut, Truck } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ClipboardList, Cloud, Download, Gift, Globe, LogIn, LogOut, RotateCcw, Truck } from 'lucide-react';
 import {
   triggerAddToBagHaptic,
   triggerHeartBurstAnimation,
@@ -43,8 +43,24 @@ import {
   ORDER_TRACKING_STAGES,
   OrderTrackingPanel,
 } from './OrderTrackingPanel';
+import { BottleColorImage } from './BottleColorImage';
 
-export type ProfileTab = 'overview' | 'orders' | 'addresses' | 'wishlist';
+export type ProfileTab =
+  | 'overview'
+  | 'orders'
+  | 'reorder'
+  | 'addresses'
+  | 'wishlist';
+
+interface FrequentlyBoughtEntry {
+  key: string;
+  item: BagLineItem;
+  orderCount: number;
+  totalQty: number;
+  lastOrderDate: string;
+  lastOrderNumber: string;
+  catalogProduct?: Product;
+}
 
 interface ProfileDrawerProps {
   open: boolean;
@@ -68,7 +84,7 @@ interface ProfileDrawerProps {
   onToggleSave: (productId: string) => void;
   onQuickViewProduct: (product: Product) => void;
   onAddToBag: (payload: AddToBagPayload) => void;
-  onReorderItems: (items: BagLineItem[]) => void;
+  onReorderItems: (items: BagLineItem[], orderNumber?: string) => void;
 }
 
 const ORDER_STEPS = ['Confirmed', 'Shipped', 'Out for Delivery', 'Delivered'];
@@ -198,6 +214,69 @@ export function ProfileDrawer({
       )
     : orders;
 
+  const frequentlyBoughtItems = useMemo<FrequentlyBoughtEntry[]>(() => {
+    const productById = new Map(PRODUCTS.map((p) => [p.id, p]));
+    const aggregated = new Map<
+      string,
+      FrequentlyBoughtEntry & { firstSeenIndex: number }
+    >();
+    let seenCounter = 0;
+
+    for (const order of orders) {
+      const seenInOrder = new Set<string>();
+      for (const rawItem of order.items) {
+        const safeQty = Math.max(1, Number(rawItem.qty) || 1);
+        const existing = aggregated.get(rawItem.key);
+        if (existing) {
+          existing.totalQty += safeQty;
+          if (!seenInOrder.has(rawItem.key)) {
+            existing.orderCount += 1;
+            seenInOrder.add(rawItem.key);
+          }
+        } else {
+          seenInOrder.add(rawItem.key);
+          const cleanItem: BagLineItem = {
+            key: rawItem.key,
+            productId: rawItem.productId,
+            name: rawItem.name,
+            finishId: rawItem.finishId,
+            finishName: rawItem.finishName,
+            finishHex: rawItem.finishHex,
+            finishIsTransparent: rawItem.finishIsTransparent,
+            finishFilter: rawItem.finishFilter,
+            sizeLabel: rawItem.sizeLabel,
+            price: rawItem.price,
+            image: rawItem.image,
+            qty: 1,
+          };
+          aggregated.set(rawItem.key, {
+            key: rawItem.key,
+            item: cleanItem,
+            orderCount: 1,
+            totalQty: safeQty,
+            lastOrderDate: order.date,
+            lastOrderNumber: order.orderNumber,
+            catalogProduct: productById.get(rawItem.productId),
+            firstSeenIndex: seenCounter++,
+          });
+        }
+      }
+    }
+
+    return Array.from(aggregated.values())
+      .sort((a, b) => {
+        if (b.orderCount !== a.orderCount) return b.orderCount - a.orderCount;
+        if (b.totalQty !== a.totalQty) return b.totalQty - a.totalQty;
+        return a.firstSeenIndex - b.firstSeenIndex;
+      })
+      .map(({ firstSeenIndex: _ignored, ...entry }) => entry);
+  }, [orders]);
+
+  const totalFrequentlyBoughtUnits = useMemo(
+    () => frequentlyBoughtItems.reduce((sum, entry) => sum + entry.totalQty, 0),
+    [frequentlyBoughtItems]
+  );
+
   const lifetimeSpent = orders.reduce((sum, o) => sum + o.total, 0);
   const memberTier =
     lifetimeSpent >= 60
@@ -324,6 +403,7 @@ export function ProfileDrawer({
             [
               { id: 'overview', label: 'Profile' },
               { id: 'orders', label: `Orders (${orders.length})` },
+              { id: 'reorder', label: 'Reorder History' },
               { id: 'addresses', label: `Addresses (${addresses.length})` },
               { id: 'wishlist', label: `Saved (${savedProducts.length})` },
             ] as const
@@ -906,13 +986,16 @@ export function ProfileDrawer({
                         </button>
                         <button
                           type="button"
-                          className="btn-card-secondary"
-                          onClick={() => {
-                            onReorderItems(order.items);
+                          className="btn-card-primary order-quick-reorder-btn"
+                          aria-label={`Quick reorder all items from Order #${order.orderNumber}`}
+                          onClick={(e) => {
+                            triggerAddToBagHaptic(e.currentTarget);
+                            onReorderItems(order.items, order.orderNumber);
                             onClose();
                           }}
                         >
-                          Reorder
+                          <RotateCcw size={13} aria-hidden="true" />
+                          Quick Reorder
                         </button>
                       </div>
                     </div>
@@ -922,7 +1005,161 @@ export function ProfileDrawer({
             </div>
           )}
 
-          {/* TAB 3: SAVED SHIPPING ADDRESSES */}
+          {/* TAB 3: REORDER HISTORY (FREQUENTLY BOUGHT ITEMS) */}
+          {activeTab === 'reorder' && (
+            <div className="profile-stack">
+              <div className="profile-card reorder-history-summary">
+                <div className="profile-card-head">
+                  <div>
+                    <h3>Frequently Bought Items</h3>
+                    <p className="profile-muted">
+                      Ranked by purchase frequency across your past orders for
+                      one-tap restocking.
+                    </p>
+                  </div>
+                </div>
+                {frequentlyBoughtItems.length > 0 && (
+                  <div className="reorder-history-stats tabular-nums">
+                    <span>
+                      {frequentlyBoughtItems.length}{' '}
+                      {frequentlyBoughtItems.length === 1
+                        ? 'unique product'
+                        : 'unique products'}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {totalFrequentlyBoughtUnits}{' '}
+                      {totalFrequentlyBoughtUnits === 1 ? 'unit' : 'units'}{' '}
+                      ordered
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {orders.length}{' '}
+                      {orders.length === 1 ? 'order' : 'orders'}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {frequentlyBoughtItems.length === 0 ? (
+                <div className="profile-empty-box">
+                  <p>
+                    You haven&apos;t purchased any items yet. Once you place an
+                    order, your frequently bought bottles and accessories will
+                    appear here for instant reordering.
+                  </p>
+                  <a
+                    href="#catalog"
+                    className="btn btn-primary btn-sm"
+                    onClick={onClose}
+                  >
+                    Browse Catalog
+                  </a>
+                </div>
+              ) : (
+                <div className="reorder-history-list">
+                  {frequentlyBoughtItems.map((entry) => {
+                    const { item, catalogProduct } = entry;
+                    return (
+                      <article
+                        key={entry.key}
+                        className="profile-card reorder-history-card"
+                      >
+                        <BottleColorImage
+                          src={item.image}
+                          alt={item.name}
+                          maxDimension={220}
+                          className="reorder-history-thumb"
+                          finish={
+                            item.finishHex
+                              ? {
+                                  id: item.finishId ?? item.finishName,
+                                  hex: item.finishHex,
+                                  isTransparent: item.finishIsTransparent,
+                                  filter: item.finishFilter,
+                                }
+                              : undefined
+                          }
+                        />
+                        <div className="reorder-history-info">
+                          <div className="reorder-history-top">
+                            {catalogProduct ? (
+                              <button
+                                type="button"
+                                className="reorder-history-name-btn"
+                                onClick={() => {
+                                  onQuickViewProduct(catalogProduct);
+                                  onClose();
+                                }}
+                              >
+                                {item.name}
+                              </button>
+                            ) : (
+                              <div className="reorder-history-name">
+                                {item.name}
+                              </div>
+                            )}
+                            <span className="reorder-history-price tabular-nums">
+                              {formatPrice(item.price)}
+                            </span>
+                          </div>
+
+                          <div className="reorder-history-variant">
+                            <span>{item.finishName}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{item.sizeLabel}</span>
+                          </div>
+
+                          <div className="reorder-history-freq tabular-nums">
+                            <span className="reorder-history-count">
+                              Ordered {entry.orderCount}×
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {entry.totalQty}{' '}
+                              {entry.totalQty === 1 ? 'unit' : 'units'} total
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>Last bought {entry.lastOrderDate}</span>
+                          </div>
+
+                          <div className="reorder-history-actions">
+                            <button
+                              type="button"
+                              className="btn-card-primary order-quick-reorder-btn"
+                              aria-label={`Quick reorder ${item.name} (${item.finishName}, ${item.sizeLabel})`}
+                              onClick={(e) => {
+                                triggerAddToBagHaptic(e.currentTarget);
+                                onReorderItems([{ ...item, qty: 1 }]);
+                                onClose();
+                              }}
+                            >
+                              <RotateCcw size={13} aria-hidden="true" />
+                              Quick Reorder
+                            </button>
+                            {catalogProduct && (
+                              <button
+                                type="button"
+                                className="btn-card-secondary"
+                                onClick={() => {
+                                  onQuickViewProduct(catalogProduct);
+                                  onClose();
+                                }}
+                              >
+                                Details
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 4: SAVED SHIPPING ADDRESSES */}
           {activeTab === 'addresses' && (
             <div className="profile-stack">
               <div className="profile-card-head">

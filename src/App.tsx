@@ -1989,23 +1989,67 @@ export default function App() {
   );
 
   const handleReorderItems = useCallback(
-    (itemsToReorder: BagLineItem[]) => {
+    (itemsToReorder: BagLineItem[], orderNumber?: string) => {
+      if (!itemsToReorder || itemsToReorder.length === 0) return;
+
+      const existingKeys = new Set(bag.map((item) => item.key));
+      const hasOverlap = itemsToReorder.some((incoming) =>
+        existingKeys.has(incoming.key)
+      );
+      const count = itemsToReorder.reduce(
+        (sum, item) => sum + Math.max(1, Math.min(99, Number(item.qty) || 1)),
+        0
+      );
+
       setBag((prev) => {
         const next = [...prev];
         for (const incoming of itemsToReorder) {
-          const idx = next.findIndex((item) => item.key === incoming.key);
+          const safeQty = Math.max(1, Math.min(99, Number(incoming.qty) || 1));
+          const clonedItem: BagLineItem = {
+            ...incoming,
+            qty: safeQty,
+            ...(incoming.gift ? { gift: { ...incoming.gift } } : {}),
+          };
+
+          const idx = next.findIndex((item) => item.key === clonedItem.key);
           if (idx >= 0) {
-            next[idx] = { ...next[idx], qty: next[idx].qty + incoming.qty };
+            const current = next[idx];
+            next[idx] = {
+              ...current,
+              qty: Math.min(99, current.qty + safeQty),
+              gift: current.gift ?? clonedItem.gift,
+              giftWrapping: current.giftWrapping ?? clonedItem.giftWrapping,
+              giftMessage: current.giftMessage ?? clonedItem.giftMessage,
+              specialInstructions:
+                current.specialInstructions ?? clonedItem.specialInstructions,
+              allergyInfo: current.allergyInfo ?? clonedItem.allergyInfo,
+            };
           } else {
-            next.push({ ...incoming });
+            next.push(clonedItem);
           }
         }
         return next;
       });
+
+      const itemWord = count === 1 ? 'item' : 'items';
+      const orderSuffix = orderNumber ? ` from Order #${orderNumber}` : '';
+      const singleProductName =
+        itemsToReorder.length === 1 && !orderNumber
+          ? itemsToReorder[0].name
+          : null;
+
       setDrawerOpen(true);
-      showToast('Order items added back to your bag');
+      showToast(
+        singleProductName
+          ? hasOverlap
+            ? `Quick Reorder: Updated ${singleProductName} (+${count}) in your bag`
+            : `Quick Reorder: Added ${singleProductName} to your bag`
+          : hasOverlap
+            ? `Quick Reorder: Updated bag (+${count} ${itemWord}${orderSuffix})`
+            : `Quick Reorder: Added ${count} ${itemWord}${orderSuffix} to your bag`
+      );
     },
-    [showToast]
+    [bag, showToast]
   );
 
   const handleSubmitReview = useCallback(
@@ -3873,6 +3917,9 @@ export default function App() {
           activeModal ? customReviews[activeModal.product.id] ?? [] : []
         }
         defaultAuthor={profile.name}
+        hydration={hydration}
+        hydrationHistory={hydrationHistory}
+        dailyGoalMl={profile.dailyGoalMl}
         onClose={handleCloseQuickView}
         onToggleSave={toggleSaveProduct}
         onAddToBag={handleAddCatalogProduct}

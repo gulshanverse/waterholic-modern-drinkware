@@ -9,10 +9,11 @@ import {
   ThumbsUp,
 } from 'lucide-react';
 import { CATEGORY_MAP, PRODUCTS, type Product } from '../data/products';
-import type { ProductReview } from '../types/profile';
+import type { HydrationLog, ProductReview } from '../types/profile';
 import type { AddToBagPayload } from './CatalogSection';
 import { BottleColorImage } from './BottleColorImage';
 import { ProductModalSkeleton } from './ShimmerSkeletons';
+import { FastFlowEfficiencyChart } from './FastFlowEfficiencyChart';
 import {
   triggerAddToBagHaptic,
   triggerHeartBurstAnimation,
@@ -27,6 +28,9 @@ interface ProductModalProps {
   isLoading?: boolean;
   customReviews: ProductReview[];
   defaultAuthor: string;
+  hydration?: HydrationLog;
+  hydrationHistory?: Record<string, number>;
+  dailyGoalMl?: number;
   onClose: () => void;
   onToggleSave: (productId: string) => void;
   onAddToBag: (payload: AddToBagPayload) => void;
@@ -219,6 +223,9 @@ export function ProductModal({
   isLoading = false,
   customReviews,
   defaultAuthor,
+  hydration,
+  hydrationHistory,
+  dailyGoalMl = 2500,
   onClose,
   onToggleSave,
   onAddToBag,
@@ -543,6 +550,15 @@ export function ProductModal({
               <span>SKU</span>
               <span className="tabular-nums">{product.sku}</span>
             </div>
+
+            {hydration && (
+              <FastFlowEfficiencyChart
+                hydration={hydration}
+                hydrationHistory={hydrationHistory ?? {}}
+                dailyGoalMl={dailyGoalMl}
+                vesselCapacityLabel={activeSize?.label ?? product.capacity}
+              />
+            )}
           </div>
 
           <div className="modal-info-col">
