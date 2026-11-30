@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import {
   ArrowUpRight,
   Award,
@@ -19,6 +21,8 @@ import alpineKitImg from '../assets/images/waterholic_outdoor_logo_bottle_179546
 import campusReserveImg from '../assets/images/waterholic_campus_study_logo_1795462052216.jpg';
 import craftLabMacroImg from '../assets/images/launch_craft_lab_macro.jpg';
 import { useCurrency } from '../contexts/CurrencyContext';
+
+gsap.registerPlugin(ScrollTrigger);
 
 interface PressMention {
   id: string;
@@ -311,6 +315,7 @@ export function CuratedRitualBundles({
   onShowToast,
 }: CuratedRitualBundlesProps) {
   const { formatPrice } = useCurrency();
+  const sectionRef = useRef<HTMLElement | null>(null);
   const [selectedPalettes, setSelectedPalettes] = useState<
     Record<string, string>
   >(() =>
@@ -385,8 +390,60 @@ export function CuratedRitualBundles({
     }, 2200);
   };
 
+  useEffect(() => {
+    const sectionEl = sectionRef.current;
+    if (!sectionEl) return;
+
+    const mm = gsap.matchMedia();
+    mm.add('(prefers-reduced-motion: no-preference)', () => {
+      const headEl = sectionEl.querySelector('.launch-section-head');
+      const gridEl = sectionEl.querySelector('.ritual-bundles-grid');
+      const bundleCards = sectionEl.querySelectorAll('.ritual-bundle-card');
+
+      if (headEl) {
+        gsap.from(headEl, {
+          y: 26,
+          opacity: 0,
+          duration: 0.65,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity',
+          scrollTrigger: {
+            trigger: sectionEl,
+            start: 'top 85%',
+            once: true,
+            invalidateOnRefresh: true,
+          },
+        });
+      }
+
+      if (gridEl && bundleCards.length > 0) {
+        // Temporarily disable CSS transform transition while GSAP drives the entrance
+        gsap.set(bundleCards, { transition: 'none' });
+        gsap.from(bundleCards, {
+          y: 36,
+          opacity: 0,
+          duration: 0.72,
+          stagger: 0.12,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity,transition',
+          scrollTrigger: {
+            trigger: gridEl,
+            start: 'top 84%',
+            once: true,
+            invalidateOnRefresh: true,
+          },
+        });
+      }
+    }, sectionEl);
+
+    return () => {
+      mm.revert();
+    };
+  }, []);
+
   return (
     <section
+      ref={sectionRef}
       id="bundles"
       className="launch-bundles-section"
       aria-labelledby="bundles-heading"
@@ -574,6 +631,7 @@ const LAB_BENCHMARKS = [
 
 export function CraftsmanshipAndImpactLedger() {
   const { formatPrice } = useCurrency();
+  const sectionRef = useRef<HTMLElement | null>(null);
   const [dailyRefills, setDailyRefills] = useState<number>(3);
 
   const metrics = useMemo(() => {
@@ -592,8 +650,85 @@ export function CraftsmanshipAndImpactLedger() {
     };
   }, [dailyRefills]);
 
+  useEffect(() => {
+    const sectionEl = sectionRef.current;
+    if (!sectionEl) return;
+
+    const mm = gsap.matchMedia();
+    mm.add('(prefers-reduced-motion: no-preference)', () => {
+      const splitGrid = sectionEl.querySelector('.impact-split-grid');
+      const primaryPanels = sectionEl.querySelectorAll(
+        '.craft-lab-card, .impact-ledger-card'
+      );
+      const specsWrap = sectionEl.querySelector('.craft-lab-specs');
+      const specCells = sectionEl.querySelectorAll('.craft-spec-cell');
+      const metricsGrid = sectionEl.querySelector('.impact-metrics-grid');
+      const ledgerItems = sectionEl.querySelectorAll(
+        '.impact-metric-box, .impact-horizon-bar'
+      );
+
+      if (splitGrid && primaryPanels.length > 0) {
+        gsap.from(primaryPanels, {
+          y: 34,
+          opacity: 0,
+          duration: 0.75,
+          stagger: 0.14,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity',
+          scrollTrigger: {
+            trigger: splitGrid,
+            start: 'top 84%',
+            once: true,
+            invalidateOnRefresh: true,
+          },
+        });
+      }
+
+      if (specsWrap && specCells.length > 0) {
+        gsap.from(specCells, {
+          y: 18,
+          opacity: 0,
+          duration: 0.52,
+          stagger: 0.07,
+          delay: 0.14,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity',
+          scrollTrigger: {
+            trigger: specsWrap,
+            start: 'top 88%',
+            once: true,
+            invalidateOnRefresh: true,
+          },
+        });
+      }
+
+      if (metricsGrid && ledgerItems.length > 0) {
+        gsap.from(ledgerItems, {
+          y: 22,
+          opacity: 0,
+          duration: 0.56,
+          stagger: 0.08,
+          delay: 0.16,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity',
+          scrollTrigger: {
+            trigger: metricsGrid,
+            start: 'top 88%',
+            once: true,
+            invalidateOnRefresh: true,
+          },
+        });
+      }
+    }, sectionEl);
+
+    return () => {
+      mm.revert();
+    };
+  }, []);
+
   return (
     <section
+      ref={sectionRef}
       id="impact"
       className="launch-impact-section"
       aria-labelledby="impact-heading"
