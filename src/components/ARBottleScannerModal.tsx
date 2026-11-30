@@ -42,14 +42,23 @@ import {
 import { useCurrency } from '../contexts/CurrencyContext';
 import {
   triggerAddToBagHaptic,
+  triggerFinishHaptic,
   triggerFlyToBagAnimation,
   triggerMicroHapticTick,
+  triggerSizeHaptic,
 } from '../utils/hapticFeedback';
 
 interface ARBottleScannerModalProps {
   open: boolean;
   previewProduct?: Product | null;
   previewFinishId?: string | null;
+  previewSizeLabel?: string | null;
+  previewEngravingText?: string | null;
+  previewEngravingFont?: 'sans' | 'serif' | 'mono';
+  previewEngravingOrientation?: 'vertical' | 'horizontal';
+  previewShowBoot?: boolean;
+  previewBootHex?: string | null;
+  isStudioBuild?: boolean;
   onClose: () => void;
   onQuickViewProduct: (product: Product, finishId?: string) => void;
   onAddToBag: (payload: AddToBagPayload) => void;
@@ -108,6 +117,13 @@ export function ARBottleScannerModal({
   open,
   previewProduct = null,
   previewFinishId = null,
+  previewSizeLabel = null,
+  previewEngravingText = null,
+  previewEngravingFont = 'serif',
+  previewEngravingOrientation = 'vertical',
+  previewShowBoot = false,
+  previewBootHex = null,
+  isStudioBuild = false,
   onClose,
   onQuickViewProduct,
   onAddToBag,
@@ -124,6 +140,12 @@ export function ARBottleScannerModal({
   );
   const [placedFinishIdx, setPlacedFinishIdx] = useState<number>(0);
   const [placedSizeIdx, setPlacedSizeIdx] = useState<number>(0);
+  const [placedEngravingText, setPlacedEngravingText] = useState<string>(
+    previewEngravingText?.trim() ?? ''
+  );
+  const [placedIsStudioBuild, setPlacedIsStudioBuild] = useState<boolean>(
+    isStudioBuild
+  );
 
   // Interactive AR desk placement transforms
   const [posX, setPosX] = useState<number>(50); // % across viewport
@@ -183,7 +205,16 @@ export function ARBottleScannerModal({
         ? previewProduct.finishes.findIndex((f) => f.id === previewFinishId)
         : 0;
       setPlacedFinishIdx(finIdx >= 0 ? finIdx : 0);
-      setPlacedSizeIdx(getDefaultSizeIndex(previewProduct));
+      const szIdx = previewSizeLabel
+        ? previewProduct.sizes.findIndex(
+            (s) => s.label.toLowerCase() === previewSizeLabel.toLowerCase()
+          )
+        : -1;
+      setPlacedSizeIdx(
+        szIdx >= 0 ? szIdx : getDefaultSizeIndex(previewProduct)
+      );
+      setPlacedEngravingText(previewEngravingText?.trim() ?? '');
+      setPlacedIsStudioBuild(Boolean(isStudioBuild));
       setArMode('place');
       setPosX(50);
       setPosY(65);
@@ -191,9 +222,18 @@ export function ARBottleScannerModal({
       setDropBounceKey((k) => k + 1);
     } else {
       setPlacedProduct(null);
+      setPlacedEngravingText('');
+      setPlacedIsStudioBuild(false);
       setArMode('scan');
     }
-  }, [open, previewProduct, previewFinishId]);
+  }, [
+    open,
+    previewProduct,
+    previewFinishId,
+    previewSizeLabel,
+    previewEngravingText,
+    isStudioBuild,
+  ]);
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
@@ -304,8 +344,15 @@ export function ARBottleScannerModal({
   const activePlacedSize = placedProduct
     ? placedProduct.sizes[placedSizeIdx] ?? placedProduct.sizes[0]
     : null;
+  const studioFinishPriceDelta =
+    placedIsStudioBuild && activePlacedFinish?.id === 'pink' ? 6 : 0;
   const activePlacedUnitPrice = placedProduct
-    ? Math.max(1, placedProduct.price + (activePlacedSize?.priceDelta ?? 0))
+    ? Math.max(
+        1,
+        placedProduct.price +
+          (activePlacedSize?.priceDelta ?? 0) +
+          studioFinishPriceDelta
+      )
     : 0;
 
   const placedDimensions = useMemo(() => {
@@ -530,16 +577,20 @@ export function ARBottleScannerModal({
 
       // 3. Subtle Waterholic AR label in bottom-left
       ctx.save();
-      ctx.fillStyle = 'rgba(7, 17, 28, 0.72)';
-      ctx.fillRect(28, outH - 76, 460, 48);
-      ctx.fillStyle = '#f0f9ff';
-      ctx.font = '600 20px "Plus Jakarta Sans", -apple-system, sans-serif';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(
-        `WATERHOLIC AR  ·  ${placedProduct.name} (${activePlacedFinish.name})`,
-        46,
-        outH - 52
+      const engLabel = placedEngravingText.trim()
+        ? ` · "${placedEngravingText.trim().toUpperCase()}"`
+        : '';
+      const watermarkText = `WATERHOLIC AR  ·  ${placedProduct.name} (${activePlacedFinish.name}${engLabel})`;
+      ctx.font = '600 19px "Plus Jakarta Sans", -apple-system, sans-serif';
+      const labelW = Math.min(
+        outW - 56,
+        Math.max(460, Math.ceil(ctx.measureText(watermarkText).width) + 40)
       );
+      ctx.fillStyle = 'rgba(7, 17, 28, 0.74)';
+      ctx.fillRect(28, outH - 76, labelW, 48);
+      ctx.fillStyle = '#f0f9ff';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(watermarkText, 46, outH - 52);
       ctx.restore();
 
       const dataUrl = canvas.toDataURL('image/png');
@@ -565,6 +616,7 @@ export function ARBottleScannerModal({
       sizeLabel: activePlacedSize.label,
       unitPrice: activePlacedUnitPrice,
       qty: 1,
+      engravingText: placedEngravingText.trim() || undefined,
     });
     setAddedPlacedBag(true);
     if (placedAddedTimerRef.current !== null) {
@@ -752,6 +804,8 @@ export function ARBottleScannerModal({
     );
     setPlacedFinishIdx(finIdx >= 0 ? finIdx : 0);
     setPlacedSizeIdx(szIdx >= 0 ? szIdx : getDefaultSizeIndex(match.product));
+    setPlacedEngravingText('');
+    setPlacedIsStudioBuild(false);
     setPosX(50);
     setPosY(65);
     setBottleScale(1);
@@ -789,11 +843,17 @@ export function ARBottleScannerModal({
         <header className="ar-scanner-head">
           <div className="ar-scanner-title-group">
             <span className="ar-scanner-kicker">
-              {arMode === 'place' ? 'AR Desk Preview' : 'AR Vision Bottle Matcher'}
+              {arMode === 'place'
+                ? placedIsStudioBuild
+                  ? '3D Studio · AR Preview'
+                  : 'AR Desk Preview'
+                : 'AR Vision Bottle Matcher'}
             </span>
             <h3 className="ar-scanner-title">
               {arMode === 'place' && placedProduct
-                ? `Place ${placedProduct.name} on Your Desk`
+                ? placedIsStudioBuild
+                  ? `Preview Your Custom ${placedProduct.name} in AR`
+                  : `Place ${placedProduct.name} on Your Desk`
                 : 'Scan Your Existing Bottle for a Waterholic Match'}
             </h3>
           </div>
@@ -920,6 +980,11 @@ export function ARBottleScannerModal({
                       showDimensions={showDimensions}
                       showSurfaceGrid={showSurfaceGrid}
                       isDragging={isDraggingBottle}
+                      engravingText={placedEngravingText}
+                      engravingFont={previewEngravingFont}
+                      engravingOrientation={previewEngravingOrientation}
+                      showBoot={placedIsStudioBuild && previewShowBoot}
+                      bootHex={previewBootHex ?? undefined}
                     />
                   </div>
                 </div>
@@ -1356,9 +1421,11 @@ export function ARBottleScannerModal({
                         className={`card-swatch-dot${
                           idx === placedFinishIdx ? ' is-active' : ''
                         }`}
-                        onClick={() => {
+                        onClick={(e) => {
+                          triggerFinishHaptic(fin.id, e.currentTarget, {
+                            isAlreadySelected: idx === placedFinishIdx,
+                          });
                           setPlacedFinishIdx(idx);
-                          triggerMicroHapticTick();
                         }}
                       >
                         <span
@@ -1396,10 +1463,12 @@ export function ARBottleScannerModal({
                         className={`ar-size-chip tabular-nums${
                           idx === placedSizeIdx ? ' is-active' : ''
                         }`}
-                        onClick={() => {
+                        onClick={(e) => {
+                          triggerSizeHaptic(sz.label, e.currentTarget, {
+                            isAlreadySelected: idx === placedSizeIdx,
+                          });
                           setPlacedSizeIdx(idx);
                           setDropBounceKey((k) => k + 1);
-                          triggerMicroHapticTick();
                         }}
                       >
                         {sz.label}
@@ -1407,6 +1476,29 @@ export function ARBottleScannerModal({
                     ))}
                   </div>
                 </div>
+
+                {/* Custom Laser Engraving Readout & Live Editor (shown for 3D Studio builds) */}
+                {(placedIsStudioBuild || placedEngravingText.length > 0) && (
+                  <div className="ar-place-group ar-place-engraving-box">
+                    <div className="ar-place-label-row">
+                      <span>Laser Engraving</span>
+                      <strong>
+                        {placedEngravingText.trim()
+                          ? `"${placedEngravingText.trim().toUpperCase()}" · ${previewEngravingFont}`
+                          : 'None'}
+                      </strong>
+                    </div>
+                    <input
+                      type="text"
+                      maxLength={12}
+                      value={placedEngravingText}
+                      placeholder="Add monogram (up to 12 chars)"
+                      aria-label="Custom laser engraving text in AR preview"
+                      className="ar-place-engraving-input"
+                      onChange={(e) => setPlacedEngravingText(e.target.value)}
+                    />
+                  </div>
+                )}
 
                 {/* AR Desk Calibration Sliders */}
                 <div className="ar-place-sliders">

@@ -119,6 +119,7 @@ export interface AddToBagPayload {
   sizeLabel: string;
   unitPrice: number;
   qty: number;
+  engravingText?: string;
 }
 
 interface CatalogSectionProps {

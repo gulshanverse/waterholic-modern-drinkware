@@ -264,6 +264,20 @@ const BOTTLE_PART_SPECS: Record<BottlePartId, BottlePartSpec> = {
   },
 };
 
+export interface StudioArPreviewConfig {
+  finish: StudioFinishKey;
+  finishName: string;
+  finishHex: string;
+  isTransparent?: boolean;
+  bootHex: string;
+  showBoot: boolean;
+  sizeLabel: StudioSizeKey;
+  price: number;
+  engravingText: string;
+  engravingFont: 'sans' | 'serif' | 'mono';
+  engravingOrientation: 'vertical' | 'horizontal';
+}
+
 interface BottleStudio3DProps {
   theme: 'light' | 'dark';
   daypart?: 'morning' | 'day' | 'evening';
@@ -294,6 +308,7 @@ interface BottleStudio3DProps {
   initialShowBoot?: boolean;
   onConsumeAutoOpenAr?: () => void;
   onOpenArScanner?: () => void;
+  onOpenArStudioPreview?: (config: StudioArPreviewConfig) => void;
 }
 
 function createBrandWrapTexture(
@@ -437,6 +452,7 @@ export function BottleStudio3D({
   initialShowBoot,
   onConsumeAutoOpenAr,
   onOpenArScanner,
+  onOpenArStudioPreview,
 }: BottleStudio3DProps) {
   const { formatPrice } = useCurrency();
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -2400,6 +2416,38 @@ export function BottleStudio3D({
                   ? 'Start WebXR AR'
                   : 'View in Space (AR)'}
             </button>
+            {onOpenArStudioPreview && (
+              <button
+                type="button"
+                className="btn btn-ghost studio3d-ar-preview-btn"
+                data-testid="studio3d-ar-studio-preview-btn"
+                onClick={() => {
+                  triggerMicroHapticTick();
+                  pulseStudioInteract();
+                  onOpenArStudioPreview({
+                    finish: studioFinish,
+                    finishName: currentSpec.label,
+                    finishHex: currentSpec.hex,
+                    isTransparent: currentSpec.isGlass,
+                    bootHex: currentSpec.bootHex,
+                    showBoot,
+                    sizeLabel: studioSize,
+                    price: computedPrice,
+                    engravingText: studioEngraving.trim(),
+                    engravingFont,
+                    engravingOrientation,
+                  });
+                }}
+                title={`Launch AR Studio Preview with ${currentSpec.label}, ${studioSize}${
+                  studioEngraving.trim()
+                    ? `, engraved "${studioEngraving.trim()}"`
+                    : ''
+                }`}
+              >
+                <Box size={16} aria-hidden="true" />
+                AR Studio Preview
+              </button>
+            )}
             {onOpenArScanner && (
               <button
                 type="button"

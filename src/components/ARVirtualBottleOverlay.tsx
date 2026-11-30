@@ -11,6 +11,11 @@ interface ARVirtualBottleOverlayProps {
   showDimensions: boolean;
   showSurfaceGrid: boolean;
   isDragging: boolean;
+  engravingText?: string;
+  engravingFont?: 'sans' | 'serif' | 'mono';
+  engravingOrientation?: 'vertical' | 'horizontal';
+  showBoot?: boolean;
+  bootHex?: string;
 }
 
 function clampByte(n: number): number {
@@ -66,6 +71,11 @@ export function ARVirtualBottleOverlay({
   showDimensions,
   showSurfaceGrid,
   isDragging,
+  engravingText,
+  engravingFont = 'serif',
+  engravingOrientation = 'vertical',
+  showBoot = false,
+  bootHex,
 }: ARVirtualBottleOverlayProps) {
   const uid = useId().replace(/:/g, '');
   const archetype = getVesselArchetype(product);
@@ -107,8 +117,23 @@ export function ARVirtualBottleOverlay({
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   const engravingColor =
     isGlass || luminance > 0.62
-      ? 'rgba(10, 34, 57, 0.48)'
-      : 'rgba(240, 249, 255, 0.72)';
+      ? 'rgba(10, 34, 57, 0.52)'
+      : 'rgba(240, 249, 255, 0.78)';
+  const laserHighlightColor =
+    isGlass || luminance > 0.62
+      ? 'rgba(10, 34, 57, 0.84)'
+      : 'rgba(248, 250, 252, 0.94)';
+
+  const cleanEngraving = (engravingText ?? '').trim().slice(0, 12).toUpperCase();
+  const engravingFontFamily =
+    engravingFont === 'serif'
+      ? 'Georgia, "Times New Roman", serif'
+      : engravingFont === 'mono'
+        ? '"IBM Plex Mono", ui-monospace, monospace'
+        : '"Plus Jakarta Sans", "IBM Plex Sans", sans-serif';
+  const resolvedBootBase = bootHex || adjustHexLuminance(baseHex, -0.45);
+  const bootHighlight = adjustHexLuminance(resolvedBootBase, 0.25);
+  const bootDeep = adjustHexLuminance(resolvedBootBase, -0.35);
 
   return (
     <div
@@ -194,6 +219,13 @@ export function ARVirtualBottleOverlay({
           <linearGradient id={`water-${uid}`} x1="0%" y1="0%" x2="0%" y2="100%">
             <stop offset="0%" stopColor="#7dd3fc" stopOpacity="0.46" />
             <stop offset="100%" stopColor="#0284c7" stopOpacity="0.58" />
+          </linearGradient>
+
+          <linearGradient id={`boot-${uid}`} x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor={bootDeep} />
+            <stop offset="30%" stopColor={bootHighlight} />
+            <stop offset="68%" stopColor={resolvedBootBase} />
+            <stop offset="100%" stopColor={bootDeep} />
           </linearGradient>
         </defs>
 
@@ -328,6 +360,15 @@ export function ARVirtualBottleOverlay({
               rx="8"
               fill={`url(#gloss-${uid})`}
             />
+            {/* Optional Acoustic Silicone Base Boot */}
+            {showBoot && (
+              <path
+                d="M44 268 C58 273 122 273 136 268 L136 297 C136 312 123 320 90 320 C57 320 44 312 44 297 Z"
+                fill={`url(#boot-${uid})`}
+                stroke="rgba(255,255,255,0.16)"
+                strokeWidth="1"
+              />
+            )}
             {/* Subtle bottom chamfer rim */}
             <ellipse
               cx="90"
@@ -339,20 +380,85 @@ export function ARVirtualBottleOverlay({
           </g>
         )}
 
-        {/* Waterholic Vertical Laser-Engraved Wordmark */}
-        <text
-          x="90"
-          y="214"
-          textAnchor="middle"
-          fill={engravingColor}
-          fontSize="10"
-          fontWeight="700"
-          letterSpacing="3.4"
-          fontFamily="Plus Jakarta Sans, IBM Plex Sans, sans-serif"
-          transform="rotate(-90 90 214)"
-        >
-          WATERHOLIC
-        </text>
+        {/* Custom Bespoke Laser Engraving + Waterholic Crest */}
+        {cleanEngraving ? (
+          <g>
+            {engravingOrientation === 'horizontal' ? (
+              <>
+                <line
+                  x1="62"
+                  y1="172"
+                  x2="118"
+                  y2="172"
+                  stroke={engravingColor}
+                  strokeWidth="0.7"
+                  strokeOpacity="0.65"
+                />
+                <text
+                  x="90"
+                  y="190"
+                  textAnchor="middle"
+                  fill={laserHighlightColor}
+                  fontSize={cleanEngraving.length > 8 ? '10.5' : '12.5'}
+                  fontWeight="700"
+                  letterSpacing={cleanEngraving.length > 8 ? '1.6' : '2.4'}
+                  fontFamily={engravingFontFamily}
+                >
+                  {cleanEngraving}
+                </text>
+                <line
+                  x1="62"
+                  y1="199"
+                  x2="118"
+                  y2="199"
+                  stroke={engravingColor}
+                  strokeWidth="0.7"
+                  strokeOpacity="0.65"
+                />
+              </>
+            ) : (
+              <text
+                x="90"
+                y="188"
+                textAnchor="middle"
+                fill={laserHighlightColor}
+                fontSize={cleanEngraving.length > 8 ? '10.5' : '12.5'}
+                fontWeight="700"
+                letterSpacing={cleanEngraving.length > 8 ? '2.2' : '3.2'}
+                fontFamily={engravingFontFamily}
+                transform="rotate(-90 90 188)"
+              >
+                {cleanEngraving}
+              </text>
+            )}
+            <text
+              x="90"
+              y={showBoot ? '254' : '282'}
+              textAnchor="middle"
+              fill={engravingColor}
+              fontSize="6.8"
+              fontWeight="700"
+              letterSpacing="2.4"
+              fontFamily="Plus Jakarta Sans, IBM Plex Sans, sans-serif"
+            >
+              WATERHOLIC
+            </text>
+          </g>
+        ) : (
+          <text
+            x="90"
+            y="214"
+            textAnchor="middle"
+            fill={engravingColor}
+            fontSize="10"
+            fontWeight="700"
+            letterSpacing="3.4"
+            fontFamily="Plus Jakarta Sans, IBM Plex Sans, sans-serif"
+            transform="rotate(-90 90 214)"
+          >
+            WATERHOLIC
+          </text>
+        )}
       </svg>
 
       {/* Optional Live Real-World Dimension Calipers */}

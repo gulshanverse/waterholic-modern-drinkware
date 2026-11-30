@@ -28,6 +28,7 @@ import { BottleBrandMark } from './components/BottleBrandMark';
 import { SiteFooter } from './components/SiteFooter';
 import {
   BottleStudio3D,
+  type StudioArPreviewConfig,
   type StudioFinishKey,
 } from './components/BottleStudio3D';
 import { CreativeStudioSection } from './components/CreativeStudioSection';
@@ -417,6 +418,13 @@ export default function App() {
   const [arPreviewTarget, setArPreviewTarget] = useState<{
     product: Product;
     finishId?: string;
+    sizeLabel?: string;
+    engravingText?: string;
+    engravingFont?: 'sans' | 'serif' | 'mono';
+    engravingOrientation?: 'vertical' | 'horizontal';
+    showBoot?: boolean;
+    bootHex?: string;
+    isStudioBuild?: boolean;
   } | null>(null);
   const [announcementVisible, setAnnouncementVisible] = useState<boolean>(true);
   const [launchRibbonRevealed, setLaunchRibbonRevealed] =
@@ -1346,7 +1354,11 @@ export default function App() {
 
   const handleAddCatalogProduct = useCallback(
     (payload: AddToBagPayload) => {
-      const key = `${payload.product.id}__${payload.finish.id}__${payload.sizeLabel}`;
+      const cleanEngraving = payload.engravingText?.trim();
+      const engSlug = cleanEngraving
+        ? `__eng_${cleanEngraving.toLowerCase()}`
+        : '';
+      const key = `${payload.product.id}__${payload.finish.id}__${payload.sizeLabel}${engSlug}`;
       setBag((prev) => {
         const idx = prev.findIndex((item) => item.key === key);
         if (idx >= 0) {
@@ -1360,7 +1372,9 @@ export default function App() {
             key,
             productId: payload.product.id,
             name: payload.product.name,
-            finishName: payload.finish.name,
+            finishName: cleanEngraving
+              ? `${payload.finish.name} · Engraved "${cleanEngraving}"`
+              : payload.finish.name,
             finishId: payload.finish.id,
             finishHex: payload.finish.hex,
             finishIsTransparent: payload.finish.isTransparent,
@@ -1372,7 +1386,11 @@ export default function App() {
           },
         ];
       });
-      showToast(`Added ${payload.product.name} (${payload.sizeLabel}) to bag`);
+      showToast(
+        cleanEngraving
+          ? `Added ${payload.product.name} (${payload.sizeLabel} · "${cleanEngraving}") to bag`
+          : `Added ${payload.product.name} (${payload.sizeLabel}) to bag`
+      );
     },
     [showToast]
   );
@@ -2779,6 +2797,22 @@ export default function App() {
             setArPreviewTarget(null);
             setArScannerOpen(true);
           }}
+          onOpenArStudioPreview={(cfg: StudioArPreviewConfig) => {
+            const studioProduct =
+              PRODUCTS.find((p) => p.id === 'wh-002') ?? PRODUCTS[1] ?? PRODUCTS[0];
+            setArPreviewTarget({
+              product: studioProduct,
+              finishId: cfg.finish,
+              sizeLabel: cfg.sizeLabel,
+              engravingText: cfg.engravingText,
+              engravingFont: cfg.engravingFont,
+              engravingOrientation: cfg.engravingOrientation,
+              showBoot: cfg.showBoot,
+              bootHex: cfg.bootHex,
+              isStudioBuild: true,
+            });
+            setArScannerOpen(true);
+          }}
           onSyncFinish={(nextFinish: StudioFinishKey) => selectFinish(nextFinish)}
           onSyncSize={(nextSize, nextPrice) => selectSize(nextSize, nextPrice)}
           onSyncEngraving={({ enabled, text }) => {
@@ -3789,6 +3823,13 @@ export default function App() {
         open={arScannerOpen}
         previewProduct={arPreviewTarget?.product ?? null}
         previewFinishId={arPreviewTarget?.finishId ?? null}
+        previewSizeLabel={arPreviewTarget?.sizeLabel ?? null}
+        previewEngravingText={arPreviewTarget?.engravingText ?? null}
+        previewEngravingFont={arPreviewTarget?.engravingFont}
+        previewEngravingOrientation={arPreviewTarget?.engravingOrientation}
+        previewShowBoot={arPreviewTarget?.showBoot}
+        previewBootHex={arPreviewTarget?.bootHex ?? null}
+        isStudioBuild={Boolean(arPreviewTarget?.isStudioBuild)}
         onClose={() => {
           setArScannerOpen(false);
           setArPreviewTarget(null);
