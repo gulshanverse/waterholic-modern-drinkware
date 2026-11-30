@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
@@ -336,6 +343,15 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showBackTop, setShowBackTop] = useState<boolean>(false);
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState<boolean>(false);
+
+  useEffect(() => {
+    const onMapsQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onMapsQuotaExceeded);
+    return () => {
+      window.removeEventListener('gmp-quota-exceeded', onMapsQuotaExceeded);
+    };
+  }, []);
 
   const [studentDiscountActive, setStudentDiscountActive] = useState<boolean>(
     () => readStored<{ active: boolean; email: string }>('wh_student_v1', {
@@ -498,6 +514,9 @@ export default function App() {
   const frameRefs = useRef<(HTMLElement | null)[]>([]);
   const bentoGridRef = useRef<HTMLDivElement | null>(null);
   const compWrapRef = useRef<HTMLDivElement | null>(null);
+  const compareTrayRef = useRef<HTMLDivElement | null>(null);
+  const prevCompareTrayVisibleRef = useRef<boolean>(false);
+  const prevCompareIdsRef = useRef<string[]>([]);
   const isDraggingRef = useRef<boolean>(false);
   const stageIdxRef = useRef<number>(0);
   const stageTimerRef = useRef<number | null>(null);
@@ -507,6 +526,136 @@ export default function App() {
     size: SizeLabel;
     price: number;
   }>({ finish: 'blue', size: '950 ml', price: 12 });
+
+  const compareTrayVisible = compareIds.length > 0 && !compareModalOpen;
+
+  // Staggered GSAP entrance animation when the compare tray appears or gains new chips
+  useLayoutEffect(() => {
+    const trayEl = compareTrayRef.current;
+    if (!compareTrayVisible || !trayEl) {
+      prevCompareTrayVisibleRef.current = false;
+      if (compareIds.length === 0) {
+        prevCompareIdsRef.current = [];
+      }
+      return;
+    }
+
+    const wasVisible = prevCompareTrayVisibleRef.current;
+    const prevIds = prevCompareIdsRef.current;
+    prevCompareTrayVisibleRef.current = true;
+    prevCompareIdsRef.current = [...compareIds];
+
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+
+    const ctx = gsap.context(() => {
+      if (!wasVisible) {
+        const chips = trayEl.querySelectorAll('.compare-tray-chip');
+        const actions = trayEl.querySelectorAll(
+          '.compare-tray-actions > button'
+        );
+
+        const tl = gsap.timeline({
+          defaults: { ease: 'power3.out' },
+        });
+
+        tl.fromTo(
+          trayEl,
+          { xPercent: -50, y: 28, opacity: 0, scale: 0.96 },
+          {
+            xPercent: -50,
+            y: 0,
+            opacity: 1,
+            scale: 1,
+            duration: 0.42,
+            clearProps: 'transform,opacity',
+          }
+        );
+
+        if (chips.length > 0) {
+          tl.fromTo(
+            chips,
+            { y: 12, opacity: 0, scale: 0.88 },
+            {
+              y: 0,
+              opacity: 1,
+              scale: 1,
+              duration: 0.36,
+              stagger: 0.07,
+              ease: 'back.out(1.7)',
+              clearProps: 'transform,opacity',
+            },
+            '-=0.22'
+          );
+        }
+
+        if (actions.length > 0) {
+          tl.fromTo(
+            actions,
+            { y: 10, opacity: 0, scale: 0.92 },
+            {
+              y: 0,
+              opacity: 1,
+              scale: 1,
+              duration: 0.32,
+              stagger: 0.06,
+              clearProps: 'transform,opacity',
+            },
+            '-=0.24'
+          );
+        }
+      } else {
+        const addedIds = compareIds.filter((id) => !prevIds.includes(id));
+        if (addedIds.length > 0) {
+          const newChips = addedIds
+            .map((id) =>
+              trayEl.querySelector(`[data-compare-chip="${id}"]`)
+            )
+            .filter((el): el is Element => el !== null);
+
+          if (newChips.length > 0) {
+            gsap.fromTo(
+              newChips,
+              { y: 10, opacity: 0, scale: 0.86 },
+              {
+                y: 0,
+                opacity: 1,
+                scale: 1,
+                duration: 0.34,
+                stagger: 0.06,
+                ease: 'back.out(1.9)',
+                clearProps: 'transform,opacity',
+              }
+            );
+          }
+
+          const compareBtn = trayEl.querySelector(
+            '.compare-tray-actions .btn-card-primary'
+          );
+          if (compareBtn) {
+            gsap.fromTo(
+              compareBtn,
+              { scale: 1.06 },
+              {
+                scale: 1,
+                duration: 0.26,
+                ease: 'power2.out',
+                clearProps: 'transform',
+              }
+            );
+          }
+        }
+      }
+    }, compareTrayRef);
+
+    return () => {
+      ctx.revert();
+    };
+  }, [compareTrayVisible, compareIds]);
 
   // Keep Auto circadian theme synced to local clock every minute
   useEffect(() => {
@@ -1522,9 +1671,16 @@ export default function App() {
           if (!gift) {
             const next = { ...item };
             delete next.gift;
+            delete next.giftWrapping;
+            delete next.giftMessage;
             return next;
           }
-          return { ...item, gift };
+          return {
+            ...item,
+            gift,
+            giftWrapping: Boolean(gift.giftWrap),
+            giftMessage: gift.message,
+          };
         })
       );
     },
@@ -1917,6 +2073,35 @@ export default function App() {
 
       <div className="grain-overlay" aria-hidden="true" />
       <AmbientCursorGlow daypart={activeDaypart} />
+
+      {mapsQuotaExceeded && (
+        <div
+          className="gmp-quota-banner"
+          role="alert"
+          aria-live="assertive"
+        >
+          <div className="container gmp-quota-banner-inner">
+            <span>
+              Google Maps demo quota exceeded — live map tiles and routing may be temporarily unavailable.{' '}
+              <a
+                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Learn how to resolve quota limits
+              </a>
+            </span>
+            <button
+              type="button"
+              className="gmp-quota-banner-dismiss"
+              aria-label="Dismiss map quota notice"
+              onClick={() => setMapsQuotaExceeded(false)}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {announcementVisible && (
         <div
@@ -3764,13 +3949,18 @@ export default function App() {
       {/* Floating Compare Tray (shown when 1–3 products are selected for comparison) */}
       {comparedProducts.length > 0 && !compareModalOpen && (
         <div
+          ref={compareTrayRef}
           className="compare-tray"
           role="region"
           aria-label="Product comparison tray"
         >
           <div className="compare-tray-items">
             {comparedProducts.map((p) => (
-              <span key={p.id} className="compare-tray-chip">
+              <span
+                key={p.id}
+                data-compare-chip={p.id}
+                className="compare-tray-chip"
+              >
                 <span>{p.name}</span>
                 <button
                   type="button"

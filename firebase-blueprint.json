@@ -165,7 +165,21 @@
         },
         "paymentMethod": {
           "type": "string",
-          "enum": ["card", "cod"]
+          "enum": ["upi", "card", "netbanking", "cod"]
+        },
+        "paymentSummary": {
+          "type": "string",
+          "description": "Masked non-sensitive payment descriptor such as Visa last 4, UPI app/ID, or bank name.",
+          "maxLength": 80
+        },
+        "transactionId": {
+          "type": "string",
+          "description": "Server-generated or payment gateway transaction reference ID.",
+          "maxLength": 64
+        },
+        "deliverySpeed": {
+          "type": "string",
+          "enum": ["standard", "priority"]
         },
         "items": {
           "type": "array",

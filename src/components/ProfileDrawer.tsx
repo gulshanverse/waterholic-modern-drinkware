@@ -29,12 +29,20 @@ import {
   normalizeCountryCode,
   type CountryCode,
 } from '../utils/currency';
-import { Cloud, Gift, Globe, LogIn, LogOut } from 'lucide-react';
+import { ArrowRight, Cloud, Download, Gift, Globe, LogIn, LogOut, Truck } from 'lucide-react';
 import {
   triggerAddToBagHaptic,
   triggerHeartBurstAnimation,
 } from '../utils/hapticFeedback';
 import { shareAchievementWithWebShare } from '../utils/achievementShareCard';
+import {
+  downloadOrderInvoicePng,
+  getPaymentMethodLabel,
+} from '../utils/paymentHelpers';
+import {
+  ORDER_TRACKING_STAGES,
+  OrderTrackingPanel,
+} from './OrderTrackingPanel';
 
 export type ProfileTab = 'overview' | 'orders' | 'addresses' | 'wishlist';
 
@@ -63,7 +71,7 @@ interface ProfileDrawerProps {
   onReorderItems: (items: BagLineItem[]) => void;
 }
 
-const ORDER_STEPS = ['Confirmed', 'Packed', 'In Transit', 'Delivered'];
+const ORDER_STEPS = ['Confirmed', 'Shipped', 'Out for Delivery', 'Delivered'];
 
 export function ProfileDrawer({
   open,
@@ -385,6 +393,55 @@ export function ProfileDrawer({
                 )}
               </div>
 
+              {/* Compact Latest Order Status Summary */}
+              {orders.length > 0 && (() => {
+                const latestOrder = orders[0];
+                const latestStage =
+                  ORDER_TRACKING_STAGES.find(
+                    (s) => s.step === latestOrder.statusStep
+                  ) ?? ORDER_TRACKING_STAGES[0];
+                const latestPct =
+                  ((latestOrder.statusStep - 1) /
+                    (ORDER_TRACKING_STAGES.length - 1)) *
+                  100;
+                return (
+                  <div className="profile-card profile-latest-order-card">
+                    <div className="profile-latest-order-head">
+                      <div className="profile-latest-order-title-wrap">
+                        <span className="profile-latest-order-icon" aria-hidden="true">
+                          <Truck size={15} />
+                        </span>
+                        <div>
+                          <span className="order-tracking-kicker">
+                            Latest Order Status
+                          </span>
+                          <h3 className="tabular-nums">
+                            #{latestOrder.orderNumber} · {latestStage.label}
+                          </h3>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-card-secondary profile-latest-order-btn"
+                        onClick={() => setActiveTab('orders')}
+                      >
+                        Track &amp; Map
+                        <ArrowRight size={13} aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div className="profile-latest-order-bar" aria-hidden="true">
+                      <div
+                        className="profile-latest-order-bar-fill"
+                        style={{ width: `${Math.max(8, latestPct)}%` }}
+                      />
+                    </div>
+                    <p className="profile-muted profile-latest-order-sub">
+                      {latestStage.headline} · {latestOrder.address}
+                    </p>
+                  </div>
+                );
+              })()}
+
               {/* Daily Hydration Goal Tracker */}
               <div className="profile-card">
                 <div className="profile-card-head">
@@ -704,6 +761,10 @@ export function ProfileDrawer({
           {/* TAB 2: ORDER HISTORY & LIVE TRACKING */}
           {activeTab === 'orders' && (
             <div className="profile-stack">
+              {orders.length > 0 && (
+                <OrderTrackingPanel orders={orders} formatPrice={formatPrice} />
+              )}
+
               <div className="order-track-search">
                 <input
                   type="search"
@@ -739,7 +800,18 @@ export function ProfileDrawer({
                         <strong className="tabular-nums">
                           Order #{order.orderNumber}
                         </strong>
-                        <div className="profile-muted">{order.date}</div>
+                        <div className="profile-muted">
+                          {order.date} ·{' '}
+                          {getPaymentMethodLabel(
+                            order.paymentMethod,
+                            order.paymentSummary
+                          )}
+                        </div>
+                        {order.transactionId && (
+                          <div className="order-history-txn">
+                            Ref: {order.transactionId}
+                          </div>
+                        )}
                       </div>
                       <span className="order-history-total tabular-nums">
                         {formatPrice(order.total)}
@@ -805,16 +877,28 @@ export function ProfileDrawer({
                       <span className="profile-muted">
                         Ship to: {order.address}
                       </span>
-                      <button
-                        type="button"
-                        className="btn-card-secondary"
-                        onClick={() => {
-                          onReorderItems(order.items);
-                          onClose();
-                        }}
-                      >
-                        Reorder
-                      </button>
+                      <div className="order-history-actions">
+                        <button
+                          type="button"
+                          className="btn-card-secondary order-receipt-btn"
+                          onClick={() =>
+                            downloadOrderInvoicePng(order, formatPrice)
+                          }
+                        >
+                          <Download size={13} aria-hidden="true" />
+                          Receipt
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-card-secondary"
+                          onClick={() => {
+                            onReorderItems(order.items);
+                            onClose();
+                          }}
+                        >
+                          Reorder
+                        </button>
+                      </div>
                     </div>
                   </article>
                 ))

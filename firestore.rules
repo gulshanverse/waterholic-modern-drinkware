@@ -98,7 +98,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'ownerId', 'orderNumber', 'date', 'customerName', 'contact', 'address',
-          'paymentMethod', 'items', 'subtotal', 'discountAmount', 'discountLabel',
+          'paymentMethod', 'paymentSummary', 'transactionId', 'deliverySpeed',
+          'items', 'subtotal', 'discountAmount', 'discountLabel',
           'giftWrapTotal', 'shippingCost', 'total', 'statusStep', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
@@ -107,7 +108,10 @@ service cloud.firestore {
         && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
         && data.contact is string && data.contact.size() <= 180
         && data.address is string && data.address.size() <= 300
-        && data.paymentMethod in ['card', 'cod']
+        && data.paymentMethod in ['upi', 'card', 'netbanking', 'cod']
+        && (!('paymentSummary' in data) || (data.paymentSummary is string && data.paymentSummary.size() <= 80))
+        && (!('transactionId' in data) || (data.transactionId is string && data.transactionId.size() <= 64))
+        && (!('deliverySpeed' in data) || data.deliverySpeed in ['standard', 'priority'])
         && data.items is list && data.items.size() >= 1 && data.items.size() <= 50 && data.items[0] is map
         && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 50000
         && data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 50000

@@ -38,13 +38,18 @@ export interface HydrationMilestoneStats {
   todayConsumedMl: number;
 }
 
+export type PaymentMethodId = 'upi' | 'card' | 'netbanking' | 'cod';
+
 export interface OrderRecord {
   orderNumber: string;
   date: string;
   customerName: string;
   contact: string;
   address: string;
-  paymentMethod: 'card' | 'cod';
+  paymentMethod: PaymentMethodId;
+  paymentSummary?: string;
+  transactionId?: string;
+  deliverySpeed?: 'standard' | 'priority';
   items: BagLineItem[];
   subtotal: number;
   discountAmount: number;

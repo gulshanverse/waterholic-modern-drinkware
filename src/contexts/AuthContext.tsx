@@ -246,13 +246,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       (snap) => {
         const list: OrderRecord[] = snap.docs.map((d) => {
           const data = d.data();
+          const pm =
+            data.paymentMethod === 'upi' ||
+            data.paymentMethod === 'netbanking' ||
+            data.paymentMethod === 'cod'
+              ? data.paymentMethod
+              : 'card';
           return {
             orderNumber: String(data.orderNumber ?? d.id),
             date: String(data.date ?? ''),
             customerName: String(data.customerName ?? ''),
             contact: String(data.contact ?? ''),
             address: String(data.address ?? ''),
-            paymentMethod: data.paymentMethod === 'cod' ? 'cod' : 'card',
+            paymentMethod: pm,
+            paymentSummary:
+              typeof data.paymentSummary === 'string'
+                ? data.paymentSummary
+                : undefined,
+            transactionId:
+              typeof data.transactionId === 'string'
+                ? data.transactionId
+                : undefined,
+            deliverySpeed:
+              data.deliverySpeed === 'priority' ? 'priority' : 'standard',
             items: Array.isArray(data.items) ? data.items : [],
             subtotal: Number(data.subtotal ?? 0),
             discountAmount: Number(data.discountAmount ?? 0),
@@ -531,6 +547,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return base;
         });
 
+        const safeMethod =
+          order.paymentMethod === 'upi' ||
+          order.paymentMethod === 'netbanking' ||
+          order.paymentMethod === 'cod'
+            ? order.paymentMethod
+            : 'card';
         const docPayload: Record<string, unknown> = {
           ownerId: user.uid,
           orderNumber: order.orderNumber.slice(0, 40),
@@ -538,7 +560,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           customerName: order.customerName.slice(0, 120) || 'Waterholic Member',
           contact: order.contact.slice(0, 180),
           address: order.address.slice(0, 300),
-          paymentMethod: order.paymentMethod === 'cod' ? 'cod' : 'card',
+          paymentMethod: safeMethod,
           items: sanitizedItems,
           subtotal: Math.max(0, Number(order.subtotal) || 0),
           discountAmount: Math.max(0, Number(order.discountAmount) || 0),
@@ -548,6 +570,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
+        if (order.paymentSummary) {
+          docPayload.paymentSummary = order.paymentSummary.slice(0, 80);
+        }
+        if (order.transactionId) {
+          docPayload.transactionId = order.transactionId.slice(0, 64);
+        }
+        if (order.deliverySpeed === 'standard' || order.deliverySpeed === 'priority') {
+          docPayload.deliverySpeed = order.deliverySpeed;
+        }
         if (order.discountLabel) {
           docPayload.discountLabel = order.discountLabel.slice(0, 120);
         }

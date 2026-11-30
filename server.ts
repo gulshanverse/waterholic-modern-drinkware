@@ -12,6 +12,12 @@ import {
   scanBottleFromCameraFrame,
   transcribeUserAudio,
 } from './server/gemini.ts';
+import {
+  createQuickPayIntent,
+  getPaymentGatewayConfig,
+  processWaterholicCheckout,
+  verifyRazorpayPaymentSignature,
+} from './server/payments.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -145,6 +151,162 @@ async function startServer() {
         /unsupported|empty|exceeds|invalid|required/i.test(message);
       console.error('[POST /api/ar-scan-bottle] error:', message);
       res.status(isClientError ? 400 : 500).json({ error: message });
+    }
+  });
+
+  // 4.8. Checkout Payment Capabilities, Quick Pay Intents & Server-Verified Orders
+  app.get('/api/payments/config', (_req, res) => {
+    res.json(getPaymentGatewayConfig());
+  });
+
+  app.post('/api/payments/quick-pay-intent', async (req, res) => {
+    try {
+      const intent = await createQuickPayIntent(req.body);
+      res.json(intent);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Unable to initialize Quick Pay right now.';
+      console.error('[POST /api/payments/quick-pay-intent] error:', message);
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.post('/api/payments/verify-razorpay', (req, res) => {
+    try {
+      const verification = verifyRazorpayPaymentSignature(req.body);
+      if (!verification.verified) {
+        res.status(400).json({ ok: false, error: 'Payment signature verification failed.' });
+        return;
+      }
+      res.json({ ok: true, paymentId: verification.paymentId });
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Unable to verify payment signature.';
+      res.status(400).json({ ok: false, error: message });
+    }
+  });
+
+  app.post('/api/payments/checkout', async (req, res) => {
+    try {
+      const receipt = await processWaterholicCheckout(req.body);
+      res.json(receipt);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Unable to verify payment right now.';
+      console.error('[POST /api/payments/checkout] error:', message);
+      res.status(400).json({ error: message });
+    }
+  });
+
+  // 4.9. Google Maps Platform Config & Server-Side Geocoding v4 Proxy
+  const resolveServerMapsApiKey = () =>
+    process.env.VITE_GOOGLE_MAPS_API_KEY?.trim() ||
+    process.env.GOOGLE_MAPS_API_KEY?.trim() ||
+    '';
+
+  app.get('/api/maps/config', (_req, res) => {
+    const apiKey = resolveServerMapsApiKey();
+    res.json({
+      configured: Boolean(apiKey),
+      apiKey,
+    });
+  });
+
+  app.get('/api/maps/geocode', async (req, res) => {
+    try {
+      const rawAddress =
+        typeof req.query.address === 'string' ? req.query.address.trim() : '';
+      if (!rawAddress || rawAddress.length > 240) {
+        res
+          .status(400)
+          .json({ error: 'A valid shipping address is required for geocoding.' });
+        return;
+      }
+
+      const apiKey = resolveServerMapsApiKey();
+      if (!apiKey) {
+        res.status(503).json({
+          error: 'Google Maps API key is not configured.',
+          unconfigured: true,
+        });
+        return;
+      }
+
+      const geocodeUrl = `https://geocode.googleapis.com/v4/geocode/address/${encodeURIComponent(rawAddress)}`;
+      const upstream = await fetch(geocodeUrl, {
+        method: 'GET',
+        headers: {
+          'X-Goog-Api-Key': apiKey,
+          'X-Goog-FieldMask':
+            'results.location,results.formattedAddress,results.placeId,results.postalAddress',
+          'X-Goog-Maps-Solution-ID': 'gmp_mcp_codeassist_v1_aistudio',
+        },
+      });
+
+      const payload = (await upstream.json().catch(() => null)) as {
+        results?: Array<{
+          location?: { latitude?: number; longitude?: number };
+          formattedAddress?: string;
+          placeId?: string;
+          postalAddress?: {
+            locality?: string;
+            administrativeArea?: string;
+            regionCode?: string;
+          };
+        }>;
+        error?: { code?: number; status?: string; message?: string };
+      } | null;
+
+      if (!upstream.ok) {
+        const errStatus = payload?.error?.status || '';
+        const errMsg = payload?.error?.message || 'Unable to geocode address.';
+        const isQuota =
+          upstream.status === 429 ||
+          /RESOURCE_EXHAUSTED|OVER_QUERY_LIMIT|QUOTA/i.test(
+            `${errStatus} ${errMsg}`
+          );
+        if (isQuota) {
+          res.status(429).json({
+            error: 'RESOURCE_EXHAUSTED',
+            quotaExceeded: true,
+          });
+          return;
+        }
+        res.status(upstream.status >= 400 ? upstream.status : 502).json({
+          error: errMsg,
+        });
+        return;
+      }
+
+      const first = payload?.results?.[0];
+      const lat = first?.location?.latitude;
+      const lng = first?.location?.longitude;
+      if (typeof lat !== 'number' || typeof lng !== 'number') {
+        res.status(404).json({ error: 'No map location found for this address.' });
+        return;
+      }
+
+      res.json({
+        location: { lat, lng },
+        formattedAddress: first?.formattedAddress || rawAddress,
+        placeId: first?.placeId || null,
+        locality: first?.postalAddress?.locality || '',
+        administrativeArea: first?.postalAddress?.administrativeArea || '',
+        regionCode: first?.postalAddress?.regionCode || '',
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Unable to resolve delivery map coordinates.';
+      console.error('[GET /api/maps/geocode] error:', message);
+      res.status(500).json({ error: message });
     }
   });
 
