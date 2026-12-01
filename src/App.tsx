@@ -42,6 +42,10 @@ import {
 import { CreativeStudioSection } from './components/CreativeStudioSection';
 import { AiConciergeDrawer } from './components/AiConciergeDrawer';
 import {
+  AchievementUnlockedOverlay,
+  type AchievementCelebration,
+} from './components/AchievementUnlockedOverlay';
+import {
   CraftsmanshipAndImpactLedger,
   CuratedRitualBundles,
   PressAndGuaranteeStrip,
@@ -417,6 +421,13 @@ export default function App() {
     MilestoneBadgeId[]
   >([]);
   const knownUnlockedBadgeIdsRef = useRef<Set<MilestoneBadgeId> | null>(null);
+  const prevDailyConsumedRef = useRef<{
+    dateKey: string;
+    consumedMl: number;
+  } | null>(null);
+  const celebratedDailyGoalDateRef = useRef<string | null>(null);
+  const [activeAchievement, setActiveAchievement] =
+    useState<AchievementCelebration | null>(null);
   const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() =>
     readStored<string[]>('wh_recent_v1', [])
   );
@@ -1891,31 +1902,92 @@ export default function App() {
     const currentlyUnlocked = evaluated
       .filter((item) => item.unlocked)
       .map((item) => item.badge.id);
+    const safeGoal = Math.max(500, profile.dailyGoalMl);
 
     if (knownUnlockedBadgeIdsRef.current === null) {
       knownUnlockedBadgeIdsRef.current = new Set(currentlyUnlocked);
+      prevDailyConsumedRef.current = {
+        dateKey: hydration.dateKey,
+        consumedMl: hydration.consumedMl,
+      };
+      if (hydration.consumedMl >= safeGoal) {
+        celebratedDailyGoalDateRef.current = hydration.dateKey;
+      }
       return;
     }
 
     const newlyUnlocked = currentlyUnlocked.filter(
       (id) => !knownUnlockedBadgeIdsRef.current?.has(id)
     );
+    const newlyUnlockedTitles = newlyUnlocked
+      .map(
+        (id) => evaluated.find((item) => item.badge.id === id)?.badge.title
+      )
+      .filter((v): v is string => Boolean(v));
 
     if (newlyUnlocked.length > 0) {
       newlyUnlocked.forEach((id) => knownUnlockedBadgeIdsRef.current?.add(id));
       setRecentlyUnlockedBadgeIds((prev) =>
         Array.from(new Set([...prev, ...newlyUnlocked]))
       );
-      const titles = newlyUnlocked
-        .map(
-          (id) => evaluated.find((item) => item.badge.id === id)?.badge.title
-        )
-        .filter((v): v is string => Boolean(v));
-      if (titles.length > 0) {
-        showToast(`Milestone Medal Unlocked: ${titles.join(' & ')}`);
+      if (newlyUnlockedTitles.length > 0) {
+        showToast(`Milestone Medal Unlocked: ${newlyUnlockedTitles.join(' & ')}`);
       }
     }
-  }, [milestoneStats, showToast]);
+
+    const prev = prevDailyConsumedRef.current;
+    const crossedDailyGoal =
+      hydration.consumedMl >= safeGoal &&
+      celebratedDailyGoalDateRef.current !== hydration.dateKey &&
+      (prev === null ||
+        prev.dateKey !== hydration.dateKey ||
+        prev.consumedMl < safeGoal);
+
+    prevDailyConsumedRef.current = {
+      dateKey: hydration.dateKey,
+      consumedMl: hydration.consumedMl,
+    };
+
+    if (crossedDailyGoal) {
+      celebratedDailyGoalDateRef.current = hydration.dateKey;
+      setActiveAchievement({
+        id: `daily-goal-${hydration.dateKey}-${Date.now()}`,
+        eyebrow: 'Achievement Unlocked',
+        title: 'Daily Hydration Goal Reached',
+        subtitle: `You hit 100% of your ${(safeGoal / 1000).toFixed(1)} L daily hydration target. Exceptional flow today.`,
+        consumedMl: hydration.consumedMl,
+        dailyGoalMl: safeGoal,
+        streakDays: Math.max(1, milestoneStats.currentStreakDays),
+        badgeTitles:
+          newlyUnlockedTitles.length > 0 ? newlyUnlockedTitles : undefined,
+      });
+    } else if (newlyUnlocked.length > 0) {
+      const primaryBadge = evaluated.find(
+        (item) => item.badge.id === newlyUnlocked[0]
+      )?.badge;
+      setActiveAchievement({
+        id: `milestone-${newlyUnlocked.join('-')}-${Date.now()}`,
+        eyebrow: 'Achievement Unlocked',
+        title:
+          newlyUnlockedTitles.length === 1
+            ? newlyUnlockedTitles[0]
+            : `${newlyUnlockedTitles.length} Hydration Milestones`,
+        subtitle:
+          primaryBadge?.description ??
+          'You just unlocked a new Waterholic hydration milestone.',
+        consumedMl: hydration.consumedMl,
+        dailyGoalMl: safeGoal,
+        streakDays: milestoneStats.currentStreakDays,
+        badgeTitles: newlyUnlockedTitles,
+      });
+    }
+  }, [
+    milestoneStats,
+    hydration.dateKey,
+    hydration.consumedMl,
+    profile.dailyGoalMl,
+    showToast,
+  ]);
 
   const handleLogWater = useCallback(
     (label: string, ml: number) => {
@@ -1944,6 +2016,7 @@ export default function App() {
   );
 
   const handleResetWater = useCallback(() => {
+    celebratedDailyGoalDateRef.current = null;
     setHydration({ dateKey: getTodayKey(), consumedMl: 0, entries: [] });
     showToast('Daily hydration log reset');
   }, [showToast]);
@@ -4114,6 +4187,17 @@ export default function App() {
         preferredColor={profile.preferredColor}
         onLogWater={handleLogWater}
         onShowToast={showToast}
+      />
+
+      {/* Full-Screen GSAP Achievement Unlocked Confetti Overlay */}
+      <AchievementUnlockedOverlay
+        celebration={activeAchievement}
+        onDismiss={() => setActiveAchievement(null)}
+        onViewMedals={() => {
+          setActiveAchievement(null);
+          setProfileInitialTab('overview');
+          setProfileDrawerOpen(true);
+        }}
       />
 
       {/* Floating Circular AI Concierge Orb Launcher */}

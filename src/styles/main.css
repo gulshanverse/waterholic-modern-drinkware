@@ -18561,6 +18561,311 @@ h4 {
   }
 }
 
+/* Full-Screen GSAP Achievement Unlocked Celebration Overlay */
+.achievement-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(6, 16, 29, 0.64);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  overflow: hidden;
+}
+
+.achievement-confetti-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  perspective: 800px;
+}
+
+.achievement-confetti-piece {
+  position: absolute;
+  display: block;
+  will-change: transform, opacity;
+  box-shadow: 0 2px 6px rgba(2, 12, 27, 0.18);
+}
+
+.achievement-confetti-piece.is-origin-center {
+  left: 50%;
+  top: 44%;
+}
+
+.achievement-confetti-piece.is-origin-left {
+  left: 14%;
+  top: 64%;
+}
+
+.achievement-confetti-piece.is-origin-right {
+  left: 86%;
+  top: 64%;
+}
+
+.achievement-confetti-piece.is-shape-ribbon {
+  border-radius: 3px;
+}
+
+.achievement-confetti-piece.is-shape-circle {
+  border-radius: 999px;
+}
+
+.achievement-confetti-piece.is-shape-diamond {
+  border-radius: 2px;
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+}
+
+.achievement-confetti-piece.is-shape-droplet {
+  border-radius: 0 50% 50% 50%;
+  transform: rotate(45deg);
+}
+
+.achievement-card {
+  position: relative;
+  z-index: 2;
+  width: min(440px, 100%);
+  padding: 32px 28px 26px;
+  border-radius: 24px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  box-shadow:
+    0 28px 70px rgba(3, 12, 24, 0.42),
+    0 0 0 1px rgba(56, 189, 248, 0.14);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.achievement-close-btn {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 150ms var(--ease-out), border-color 150ms var(--ease-out);
+}
+
+.achievement-close-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.achievement-emblem-stage {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+.achievement-ring {
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  border: 2px solid rgba(56, 189, 248, 0.55);
+  pointer-events: none;
+}
+
+.achievement-ring-2 {
+  border-color: rgba(245, 158, 11, 0.42);
+}
+
+.achievement-emblem {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #0ea5e9 0%, #2563eb 52%, #0f172a 100%);
+  box-shadow:
+    0 14px 32px rgba(14, 165, 233, 0.36),
+    inset 0 2px 3px rgba(255, 255, 255, 0.4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  overflow: hidden;
+}
+
+.achievement-emblem-shine {
+  position: absolute;
+  top: -20%;
+  left: 0;
+  width: 46%;
+  height: 150%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.65) 50%,
+    transparent 100%
+  );
+  transform: skewX(-22deg);
+  pointer-events: none;
+}
+
+.achievement-emblem-trophy {
+  position: relative;
+  z-index: 1;
+  color: #fef08a;
+  filter: drop-shadow(0 2px 6px rgba(15, 23, 42, 0.35));
+}
+
+.achievement-emblem-drop {
+  position: absolute;
+  bottom: 8px;
+  right: 9px;
+  z-index: 2;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #38bdf8;
+  border: 2px solid #ffffff;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.achievement-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.achievement-title {
+  margin-top: 6px;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.18;
+  color: var(--text-primary);
+}
+
+.achievement-subtitle {
+  margin-top: 8px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  max-width: 34ch;
+}
+
+.achievement-unlocked-list {
+  margin-top: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.achievement-metrics {
+  width: 100%;
+  margin-top: 20px;
+  padding: 14px 10px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.achievement-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.achievement-metric span {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.achievement-metric strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.achievement-metric strong svg {
+  color: #f59e0b;
+}
+
+.achievement-actions {
+  width: 100%;
+  margin-top: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.achievement-primary-btn {
+  flex: 1 1 auto;
+}
+
+.achievement-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.achievement-replay-btn {
+  flex: 0 0 42px;
+  height: 42px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 150ms var(--ease-out), border-color 150ms var(--ease-out);
+}
+
+.achievement-replay-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+@media (max-width: 480px) {
+  .achievement-card {
+    padding: 28px 18px 22px;
+  }
+
+  .achievement-title {
+    font-size: 21px;
+  }
+
+  .achievement-actions {
+    flex-wrap: wrap;
+  }
+}
+
 /* Reduced Motion Respect (taste-skill Section 6.B & emil-design-eng) */
 @media (prefers-reduced-motion: reduce) {
   html {
