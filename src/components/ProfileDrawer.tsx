@@ -44,6 +44,7 @@ import {
   OrderTrackingPanel,
 } from './OrderTrackingPanel';
 import { BottleColorImage } from './BottleColorImage';
+import { HydrationProgressRing } from './HydrationProgressRing';
 
 export type ProfileTab =
   | 'overview'
@@ -528,8 +529,8 @@ export function ProfileDrawer({
                   <div>
                     <h3>Daily Hydration Tracker</h3>
                     <p className="profile-muted tabular-nums">
-                      {hydration.consumedMl} ml of {profile.dailyGoalMl} ml goal (
-                      {hydrationPct}%)
+                      {hydration.consumedMl.toLocaleString()} ml of{' '}
+                      {profile.dailyGoalMl.toLocaleString()} ml daily goal
                     </p>
                   </div>
                   <button
@@ -541,11 +542,35 @@ export function ProfileDrawer({
                   </button>
                 </div>
 
-                <div className="hydration-progress-track" aria-hidden="true">
-                  <div
-                    className="hydration-progress-fill"
-                    style={{ width: `${hydrationPct}%` }}
+                <div className="hydration-tracker-hero">
+                  <HydrationProgressRing
+                    consumedMl={hydration.consumedMl}
+                    dailyGoalMl={profile.dailyGoalMl}
+                    size={86}
+                    variant="surface"
+                    isVisible={open && activeTab === 'overview'}
+                    subLabel={hydrationPct >= 100 ? 'DONE' : 'GOAL'}
                   />
+
+                  <div className="hydration-tracker-summary">
+                    <div className="hydration-tracker-readout tabular-nums">
+                      <strong>{hydration.consumedMl.toLocaleString()} ml</strong>
+                      <span>
+                        {hydrationPct >= 100
+                          ? 'Daily target complete'
+                          : `${Math.max(
+                              0,
+                              profile.dailyGoalMl - hydration.consumedMl
+                            ).toLocaleString()} ml left today`}
+                      </span>
+                    </div>
+                    <div className="hydration-progress-track" aria-hidden="true">
+                      <div
+                        className="hydration-progress-fill"
+                        style={{ width: `${hydrationPct}%` }}
+                      />
+                    </div>
+                  </div>
                 </div>
 
                 <div className="hydration-quick-row">
