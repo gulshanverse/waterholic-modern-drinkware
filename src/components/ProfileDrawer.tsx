@@ -18,6 +18,7 @@ import {
 } from './ShareHydrationModal';
 import { MilestoneBadgesPanel } from './MilestoneBadgesPanel';
 import { WeeklyHydrationChart } from './WeeklyHydrationChart';
+import { HydrationMap } from './HydrationMap';
 import {
   evaluateMilestones,
   type MilestoneBadgeId,
@@ -29,7 +30,7 @@ import {
   normalizeCountryCode,
   type CountryCode,
 } from '../utils/currency';
-import { AlertTriangle, ArrowRight, ClipboardList, Cloud, Download, Gift, Globe, LogIn, LogOut, RotateCcw, Truck } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ClipboardList, Cloud, Download, Gift, Globe, LogIn, LogOut, RotateCcw, Trash2, Truck } from 'lucide-react';
 import {
   triggerAddToBagHaptic,
   triggerHeartBurstAnimation,
@@ -130,6 +131,7 @@ export function ProfileDrawer({
   const [shareInitialProductId, setShareInitialProductId] = useState<string | null>(null);
   const [sharingAchievement, setSharingAchievement] = useState(false);
   const [achievementShareStatus, setAchievementShareStatus] = useState<string | null>(null);
+  const [confirmClearHistoryOpen, setConfirmClearHistoryOpen] = useState(false);
   const achievementStatusTimerRef = useRef<number | null>(null);
 
   const openShareStudio = (mode: ShareMode, productId: string | null = null) => {
@@ -148,6 +150,24 @@ export function ProfileDrawer({
       achievementStatusTimerRef.current = null;
     }, 3400);
   };
+
+  useEffect(() => {
+    if (!open) {
+      setConfirmClearHistoryOpen(false);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (!confirmClearHistoryOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setConfirmClearHistoryOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmClearHistoryOpen]);
 
   useEffect(() => {
     return () => {
@@ -536,7 +556,11 @@ export function ProfileDrawer({
                   <button
                     type="button"
                     className="bag-remove-btn"
-                    onClick={onResetWater}
+                    disabled={
+                      hydration.entries.length === 0 &&
+                      hydration.consumedMl === 0
+                    }
+                    onClick={() => setConfirmClearHistoryOpen(true)}
                   >
                     Reset day
                   </button>
@@ -599,6 +623,20 @@ export function ProfileDrawer({
 
                 {hydration.entries.length > 0 && (
                   <div className="hydration-log-list">
+                    <div className="hydration-log-header">
+                      <span className="hydration-log-title tabular-nums">
+                        Today&apos;s Hydration Log ({hydration.entries.length})
+                      </span>
+                      <button
+                        type="button"
+                        className="hydration-clear-history-btn"
+                        data-testid="clear-hydration-history-btn"
+                        onClick={() => setConfirmClearHistoryOpen(true)}
+                      >
+                        <Trash2 size={12} aria-hidden="true" />
+                        Clear History
+                      </button>
+                    </div>
                     {hydration.entries.slice(0, 4).map((entry) => (
                       <div key={entry.id} className="hydration-log-row tabular-nums">
                         <span>{entry.label}</span>
@@ -637,6 +675,18 @@ export function ProfileDrawer({
                   todayKey={hydration.dateKey}
                   todayConsumedMl={hydration.consumedMl}
                   dailyGoalMl={profile.dailyGoalMl}
+                />
+              )}
+
+              {/* Weekly Hydration Route Map with Web Share API Image Sharing */}
+              {open && (
+                <HydrationMap
+                  memberName={profile.name}
+                  dailyTotals={milestoneStats.dailyTotals}
+                  todayKey={hydration.dateKey}
+                  todayConsumedMl={hydration.consumedMl}
+                  dailyGoalMl={profile.dailyGoalMl}
+                  streakDays={milestoneStats.currentStreakDays}
                 />
               )}
 
@@ -1391,6 +1441,65 @@ export function ProfileDrawer({
           )}
         </div>
       </aside>
+
+      {confirmClearHistoryOpen && (
+        <div
+          className="hydration-confirm-backdrop"
+          role="presentation"
+          onClick={() => setConfirmClearHistoryOpen(false)}
+          data-lenis-prevent
+        >
+          <div
+            className="hydration-confirm-dialog"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="clear-hydration-dialog-title"
+            aria-describedby="clear-hydration-dialog-desc"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="hydration-confirm-icon" aria-hidden="true">
+              <Trash2 size={18} />
+            </div>
+            <h3
+              id="clear-hydration-dialog-title"
+              className="hydration-confirm-title"
+            >
+              Clear Today&apos;s Hydration History?
+            </h3>
+            <p
+              id="clear-hydration-dialog-desc"
+              className="hydration-confirm-desc tabular-nums"
+            >
+              This will delete all {hydration.entries.length}{' '}
+              {hydration.entries.length === 1 ? 'entry' : 'entries'} (
+              {hydration.consumedMl.toLocaleString()} ml) logged today and reset
+              today&apos;s progress to 0 ml. Earlier days in your weekly trend
+              will not be affected.
+            </p>
+            <div className="hydration-confirm-actions">
+              <button
+                type="button"
+                className="btn-card-secondary"
+                onClick={() => setConfirmClearHistoryOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="hydration-confirm-delete-btn"
+                data-testid="confirm-clear-hydration-btn"
+                onClick={() => {
+                  onResetWater();
+                  setConfirmClearHistoryOpen(false);
+                }}
+              >
+                <Trash2 size={13} aria-hidden="true" />
+                Clear History
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ShareHydrationModal
         open={shareOpen}
