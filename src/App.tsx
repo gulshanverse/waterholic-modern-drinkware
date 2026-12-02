@@ -3886,16 +3886,46 @@ export default function App() {
                             : `+1× ${size} refill brings you to ${projectedPct}%`}
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        className="order-hydration-sip-btn tabular-nums"
-                        onClick={() => {
-                          handleLogWater('Quick Sip', 250);
-                          triggerFastFlowPulse();
-                        }}
-                      >
-                        +250 ml
-                      </button>
+                      <span className="order-hydration-sip-wrap">
+                        <button
+                          type="button"
+                          className="order-hydration-sip-btn tabular-nums"
+                          data-testid="quick-sip-btn"
+                          aria-label="Quick Sip: log 250 ml of water"
+                          aria-describedby="order-quick-sip-tooltip"
+                          onClick={() => {
+                            handleLogWater('Quick Sip', 250);
+                            triggerFastFlowPulse();
+                          }}
+                        >
+                          +250 ml
+                        </button>
+                        <span
+                          id="order-quick-sip-tooltip"
+                          role="tooltip"
+                          className="order-hydration-sip-tooltip"
+                        >
+                          <strong className="order-hydration-sip-tooltip-title">
+                            Quick Sip (+250 ml)
+                          </strong>
+                          <span className="order-hydration-sip-tooltip-body">
+                            Logging a sip immediately updates your hydration
+                            ring and total daily progress.
+                          </span>
+                          <span className="order-hydration-sip-tooltip-preview tabular-nums">
+                            Next total:{' '}
+                            {(hydration.consumedMl + 250).toLocaleString()} /{' '}
+                            {safeGoal.toLocaleString()} ml (
+                            {Math.min(
+                              100,
+                              Math.round(
+                                ((hydration.consumedMl + 250) / safeGoal) * 100
+                              )
+                            )}
+                            %)
+                          </span>
+                        </span>
+                      </span>
                     </div>
 
                     <button
