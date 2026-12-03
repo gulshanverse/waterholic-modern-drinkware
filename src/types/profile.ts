@@ -20,6 +20,7 @@ export interface UserProfile {
   dailyGoalMl: number;
   memberSince: string;
   signedIn: boolean;
+  savedPincode?: string;
 }
 
 export interface HydrationLog {
@@ -40,7 +41,22 @@ export interface HydrationMilestoneStats {
 
 export type PaymentMethodId = 'upi' | 'card' | 'netbanking' | 'cod';
 
+export type OrderLifecycleState =
+  | 'active'
+  | 'cancelled'
+  | 'return_requested'
+  | 'replacement_requested';
+
+export interface OrderReturnRequest {
+  type: 'refund' | 'replacement';
+  reason: string;
+  pickupSlot: string;
+  requestedAt: string;
+  status: 'requested' | 'pickup_scheduled' | 'completed';
+}
+
 export interface OrderRecord {
+  firestoreDocId?: string;
   orderNumber: string;
   date: string;
   customerName: string;
@@ -58,6 +74,10 @@ export interface OrderRecord {
   shippingCost: number;
   total: number;
   statusStep: 1 | 2 | 3 | 4; // 1: Confirmed, 2: Packed, 3: In Transit, 4: Delivered
+  orderState?: OrderLifecycleState;
+  cancellationReason?: string;
+  cancelledAt?: string;
+  returnRequest?: OrderReturnRequest;
 }
 
 export interface ProductReview {
@@ -67,4 +87,17 @@ export interface ProductReview {
   date: string;
   comment: string;
   verified?: boolean;
+}
+
+export interface ProductQuestion {
+  id: string;
+  productId: string;
+  authorId?: string;
+  authorName: string;
+  question: string;
+  answer?: string;
+  answeredBy?: string;
+  helpfulCount: number;
+  createdAt: string;
+  seeded?: boolean;
 }

@@ -56,7 +56,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'name', 'email', 'phone', 'university', 'country', 'preferredColor',
           'dailyGoalMl', 'memberSince', 'savedIds', 'studentDiscountActive',
-          'studentEmail', 'createdAt', 'updatedAt'
+          'studentEmail', 'savedPincode', 'savedForLater', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
@@ -74,6 +74,12 @@ service cloud.firestore {
         ))
         && (!('studentDiscountActive' in data) || data.studentDiscountActive is bool)
         && (!('studentEmail' in data) || (data.studentEmail is string && data.studentEmail.size() <= 180))
+        && (!('savedPincode' in data) || (data.savedPincode is string && data.savedPincode.size() <= 16))
+        && (!('savedForLater' in data) || (
+          data.savedForLater is list
+          && data.savedForLater.size() <= 30
+          && (data.savedForLater.size() == 0 || data.savedForLater[0] is map)
+        ))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -90,6 +96,17 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidReturnRequest(req) {
+      return req is map
+        && req.keys().hasAll(['type', 'reason', 'pickupSlot', 'requestedAt', 'status'])
+        && req.keys().hasOnly(['type', 'reason', 'pickupSlot', 'requestedAt', 'status'])
+        && req.type in ['refund', 'replacement']
+        && req.reason is string && req.reason.size() >= 2 && req.reason.size() <= 160
+        && req.pickupSlot is string && req.pickupSlot.size() >= 2 && req.pickupSlot.size() <= 80
+        && req.requestedAt is string && req.requestedAt.size() >= 2 && req.requestedAt.size() <= 40
+        && req.status in ['requested', 'pickup_scheduled', 'completed'];
+    }
+
     function isValidOrder(data, userId) {
       return data.keys().hasAll([
           'ownerId', 'orderNumber', 'date', 'customerName', 'contact', 'address',
@@ -100,7 +117,9 @@ service cloud.firestore {
           'ownerId', 'orderNumber', 'date', 'customerName', 'contact', 'address',
           'paymentMethod', 'paymentSummary', 'transactionId', 'deliverySpeed',
           'items', 'subtotal', 'discountAmount', 'discountLabel',
-          'giftWrapTotal', 'shippingCost', 'total', 'statusStep', 'createdAt', 'updatedAt'
+          'giftWrapTotal', 'shippingCost', 'total', 'statusStep',
+          'orderState', 'cancellationReason', 'cancelledAt', 'returnRequest',
+          'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
         && data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 40
@@ -120,6 +139,10 @@ service cloud.firestore {
         && data.shippingCost is number && data.shippingCost >= 0 && data.shippingCost <= 500
         && data.total is number && data.total >= 0 && data.total <= 50000
         && data.statusStep in [1, 2, 3, 4]
+        && (!('orderState' in data) || data.orderState in ['active', 'cancelled', 'return_requested', 'replacement_requested'])
+        && (!('cancellationReason' in data) || (data.cancellationReason is string && data.cancellationReason.size() <= 160))
+        && (!('cancelledAt' in data) || (data.cancelledAt is string && data.cancelledAt.size() <= 40))
+        && (!('returnRequest' in data) || isValidReturnRequest(data.returnRequest))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -206,10 +229,69 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidProductQuestion(data) {
+      return data.keys().hasAll([
+          'productId', 'authorId', 'authorName', 'question', 'helpfulCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'productId', 'authorId', 'authorName', 'question', 'answer', 'answeredBy',
+          'helpfulCount', 'createdAt', 'updatedAt'
+        ])
+        && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 64
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.question is string && data.question.size() >= 5 && data.question.size() <= 300
+        && (!('answer' in data) || (data.answer is string && data.answer.size() <= 500))
+        && (!('answeredBy' in data) || (data.answeredBy is string && data.answeredBy.size() <= 80))
+        && data.helpfulCount is number && data.helpfulCount >= 0 && data.helpfulCount <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Admins Collection (Server-Managed RBAC)
     match /admins/{adminId} {
       allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
       allow list, create, update, delete: if false;
+    }
+
+    // Product Customer Q&A (Public Read, Verified-User Write & Helpful Voting)
+    match /productQuestions/{questionId} {
+      allow get: if isValidId(questionId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(questionId)
+        && isValidProductQuestion(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().helpfulCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(questionId)
+        && isValidProductQuestion(incoming())
+        && incoming().productId == existing().productId
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          // Any verified user can increment helpfulCount by +1
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount', 'updatedAt'])
+            && incoming().helpfulCount == existing().helpfulCount + 1
+          ) ||
+          // Author can edit their question text
+          (
+            existing().authorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['question', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(questionId) && (
+        (isVerifiedUser() && existing().authorId == request.auth.uid) ||
+        isAdmin()
+      );
     }
 
     // Campus Hydration Challenges (Public Leaderboards & Private Dorm Groups)
@@ -370,7 +452,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'email', 'phone', 'university', 'country', 'preferredColor',
               'dailyGoalMl', 'savedIds', 'studentDiscountActive',
-              'studentEmail', 'updatedAt'
+              'studentEmail', 'savedPincode', 'savedForLater', 'updatedAt'
             ])
           )
         );
@@ -441,9 +523,30 @@ service cloud.firestore {
             isAdmin() ||
             (
               isVerifiedOwner(userId)
-              && existing().statusStep != 4
-              && incoming().diff(existing()).affectedKeys().hasOnly(['address', 'updatedAt'])
               && hasParentUser(userId)
+              && (
+                // Action 1: Update delivery address before delivery on active orders
+                (
+                  existing().statusStep != 4
+                  && (!('orderState' in existing()) || existing().orderState == 'active')
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['address', 'updatedAt'])
+                ) ||
+                // Action 2: Self-service order cancellation prior to delivery
+                (
+                  existing().statusStep < 4
+                  && (!('orderState' in existing()) || existing().orderState == 'active')
+                  && incoming().orderState == 'cancelled'
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['orderState', 'cancellationReason', 'cancelledAt', 'updatedAt'])
+                ) ||
+                // Action 3: Self-service return or free replacement on delivered orders
+                (
+                  existing().statusStep == 4
+                  && (!('orderState' in existing()) || existing().orderState == 'active')
+                  && incoming().orderState in ['return_requested', 'replacement_requested']
+                  && ('returnRequest' in incoming())
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['orderState', 'returnRequest', 'updatedAt'])
+                )
+              )
             )
           );
 

@@ -68,6 +68,15 @@
           "description": "Verified student email address if active.",
           "maxLength": 180
         },
+        "savedPincode": {
+          "type": "string",
+          "description": "Remembered regional delivery PIN or ZIP code.",
+          "maxLength": 16
+        },
+        "savedForLater": {
+          "type": "array",
+          "description": "Bounded list of cart items saved for later (max 30)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -208,6 +217,22 @@
         "statusStep": {
           "type": "number",
           "enum": [1, 2, 3, 4]
+        },
+        "orderState": {
+          "type": "string",
+          "enum": ["active", "cancelled", "return_requested", "replacement_requested"]
+        },
+        "cancellationReason": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "cancelledAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "returnRequest": {
+          "type": "object",
+          "description": "Structured return or free replacement request details including type, reason, pickupSlot, requestedAt, and status."
         },
         "createdAt": {
           "type": "string",
@@ -492,6 +517,62 @@
       },
       "required": ["code", "challengeId", "creatorId", "createdAt"]
     },
+    "ProductQuestionDoc": {
+      "title": "Product Customer Q&A",
+      "description": "Publicly readable customer question and answer entry for a storefront product.",
+      "type": "object",
+      "properties": {
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "question": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 300
+        },
+        "answer": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "answeredBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "helpfulCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "productId",
+        "authorId",
+        "authorName",
+        "question",
+        "helpfulCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "AdminDoc": {
       "title": "Admin Role Document",
       "description": "Server-managed admin membership lookup document.",
@@ -536,6 +617,10 @@
     "/challengeInvites/{inviteCode}": {
       "schema": { "$ref": "#/entities/ChallengeInviteDoc" },
       "description": "Direct-get invite lookup for joining private dorm groups by code."
+    },
+    "/productQuestions/{questionId}": {
+      "schema": { "$ref": "#/entities/ProductQuestionDoc" },
+      "description": "Publicly readable product Q&A entries with verified-user creation and helpful voting."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminDoc" },

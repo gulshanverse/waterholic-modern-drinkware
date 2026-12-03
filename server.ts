@@ -18,6 +18,7 @@ import {
   processWaterholicCheckout,
   verifyRazorpayPaymentSignature,
 } from './server/payments.ts';
+import { evaluateMockDeliveryEstimate } from './server/deliveryEstimator.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -201,6 +202,45 @@ async function startServer() {
           : 'Unable to verify payment right now.';
       console.error('[POST /api/payments/checkout] error:', message);
       res.status(400).json({ error: message });
+    }
+  });
+
+  // 4.85. Mock PIN Code Delivery & Local Hub Availability Estimator API
+  app.post('/api/delivery/estimate', async (req, res) => {
+    try {
+      const {
+        pincode,
+        productId,
+        finishId,
+        sizeLabel,
+        countryCode,
+        orderSubtotalUsd,
+      } = req.body ?? {};
+      if (typeof pincode !== 'string' || pincode.trim().length > 16) {
+        res
+          .status(400)
+          .json({ error: 'Please provide a valid PIN or postal code.' });
+        return;
+      }
+      // Realistic mock API lookup delay (220ms)
+      await new Promise((resolve) => setTimeout(resolve, 220));
+      const estimate = evaluateMockDeliveryEstimate({
+        pincode,
+        productId: typeof productId === 'string' ? productId : undefined,
+        finishId: typeof finishId === 'string' ? finishId : undefined,
+        sizeLabel: typeof sizeLabel === 'string' ? sizeLabel : undefined,
+        countryCode: typeof countryCode === 'string' ? countryCode : undefined,
+        orderSubtotalUsd:
+          typeof orderSubtotalUsd === 'number' ? orderSubtotalUsd : undefined,
+      });
+      res.json(estimate);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Unable to check delivery availability right now.';
+      console.error('[POST /api/delivery/estimate] error:', message);
+      res.status(500).json({ error: message });
     }
   });
 

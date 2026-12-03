@@ -4,6 +4,7 @@ import type {
   HydrationLog,
   HydrationMilestoneStats,
   OrderRecord,
+  OrderReturnRequest,
   SavedAddress,
   UserProfile,
 } from '../types/profile';
@@ -46,6 +47,10 @@ import {
 } from './OrderTrackingPanel';
 import { BottleColorImage } from './BottleColorImage';
 import { HydrationProgressRing } from './HydrationProgressRing';
+import {
+  OrderLifecycleDialog,
+  type OrderLifecycleDialogMode,
+} from './OrderLifecycleDialog';
 
 export type ProfileTab =
   | 'overview'
@@ -87,6 +92,11 @@ interface ProfileDrawerProps {
   onQuickViewProduct: (product: Product) => void;
   onAddToBag: (payload: AddToBagPayload) => void;
   onReorderItems: (items: BagLineItem[], orderNumber?: string) => void;
+  onCancelOrder?: (orderNumber: string, reason: string) => Promise<void> | void;
+  onRequestOrderReturn?: (
+    orderNumber: string,
+    request: Omit<OrderReturnRequest, 'requestedAt' | 'status'>
+  ) => Promise<void> | void;
 }
 
 const ORDER_STEPS = ['Confirmed', 'Shipped', 'Out for Delivery', 'Delivered'];
@@ -114,10 +124,14 @@ export function ProfileDrawer({
   onQuickViewProduct,
   onAddToBag,
   onReorderItems,
+  onCancelOrder,
+  onRequestOrderReturn,
 }: ProfileDrawerProps) {
   const { user, authLoading, authError, signInWithGoogle, signOutUser } = useAuth();
   const { countryCode, currency, setCountryCode, formatPrice } = useCurrency();
   const [activeTab, setActiveTab] = useState<ProfileTab>(initialTab ?? 'overview');
+  const [lifecycleDialog, setLifecycleDialog] =
+    useState<OrderLifecycleDialogMode>(null);
   const [editingProfile, setEditingProfile] = useState(false);
   const [draftProfile, setDraftProfile] = useState<UserProfile>(profile);
   const [trackQuery, setTrackQuery] = useState('');
@@ -948,8 +962,26 @@ export function ProfileDrawer({
                   </a>
                 </div>
               ) : (
-                filteredOrders.map((order) => (
-                  <article key={order.orderNumber} className="order-history-card">
+                filteredOrders.map((order) => {
+                  const state = order.orderState ?? 'active';
+                  const isCancelled = state === 'cancelled';
+                  const isReturnOrReplace =
+                    state === 'return_requested' ||
+                    state === 'replacement_requested';
+                  const canCancel =
+                    state === 'active' &&
+                    order.statusStep < 4 &&
+                    Boolean(onCancelOrder);
+                  const canReturn =
+                    state === 'active' &&
+                    order.statusStep === 4 &&
+                    Boolean(onRequestOrderReturn);
+
+                  return (
+                  <article
+                    key={order.orderNumber}
+                    className={`order-history-card${isCancelled ? ' is-cancelled' : ''}`}
+                  >
                     <div className="order-history-top">
                       <div>
                         <strong className="tabular-nums">
@@ -973,20 +1005,47 @@ export function ProfileDrawer({
                       </span>
                     </div>
 
-                    <div className="order-tracker" aria-label="Shipment progress">
-                      {ORDER_STEPS.map((label, idx) => {
-                        const done = idx + 1 <= order.statusStep;
-                        return (
-                          <div
-                            key={label}
-                            className={`tracker-step${done ? ' is-done' : ''}`}
-                          >
-                            <span className="tracker-dot" />
-                            <span>{label}</span>
+                    {isCancelled ? (
+                      <div className="order-lifecycle-banner is-cancelled">
+                        <strong>
+                          Order Cancelled
+                          {order.cancelledAt ? ` · ${order.cancelledAt}` : ''}
+                        </strong>
+                        {order.cancellationReason && (
+                          <span>Reason: {order.cancellationReason}</span>
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        <div className="order-tracker" aria-label="Shipment progress">
+                          {ORDER_STEPS.map((label, idx) => {
+                            const done = idx + 1 <= order.statusStep;
+                            return (
+                              <div
+                                key={label}
+                                className={`tracker-step${done ? ' is-done' : ''}`}
+                              >
+                                <span className="tracker-dot" />
+                                <span>{label}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        {isReturnOrReplace && order.returnRequest && (
+                          <div className="order-lifecycle-banner is-return">
+                            <strong>
+                              {order.returnRequest.type === 'replacement'
+                                ? 'Free Replacement Scheduled'
+                                : 'Return & Refund Requested'}
+                            </strong>
+                            <span>
+                              Pickup: {order.returnRequest.pickupSlot} ·{' '}
+                              {order.returnRequest.reason}
+                            </span>
                           </div>
-                        );
-                      })}
-                    </div>
+                        )}
+                      </>
+                    )}
 
                     <div className="order-items-mini">
                       {order.items.map((item) => {
@@ -1049,6 +1108,28 @@ export function ProfileDrawer({
                         Ship to: {order.address}
                       </span>
                       <div className="order-history-actions">
+                        {canCancel && (
+                          <button
+                            type="button"
+                            className="btn-card-secondary order-cancel-btn"
+                            onClick={() =>
+                              setLifecycleDialog({ kind: 'cancel', order })
+                            }
+                          >
+                            Cancel Order
+                          </button>
+                        )}
+                        {canReturn && (
+                          <button
+                            type="button"
+                            className="btn-card-secondary order-return-btn"
+                            onClick={() =>
+                              setLifecycleDialog({ kind: 'return', order })
+                            }
+                          >
+                            Return / Replace
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="btn-card-secondary order-receipt-btn"
@@ -1075,7 +1156,8 @@ export function ProfileDrawer({
                       </div>
                     </div>
                   </article>
-                ))
+                  );
+                })
               )}
             </div>
           )}
@@ -1500,6 +1582,17 @@ export function ProfileDrawer({
           </div>
         </div>
       )}
+
+      <OrderLifecycleDialog
+        mode={lifecycleDialog}
+        onClose={() => setLifecycleDialog(null)}
+        onConfirmCancel={async (orderNumber, reason) => {
+          if (onCancelOrder) await onCancelOrder(orderNumber, reason);
+        }}
+        onConfirmReturn={async (orderNumber, req) => {
+          if (onRequestOrderReturn) await onRequestOrderReturn(orderNumber, req);
+        }}
+      />
 
       <ShareHydrationModal
         open={shareOpen}

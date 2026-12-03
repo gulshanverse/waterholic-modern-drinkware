@@ -17,6 +17,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
@@ -33,7 +34,15 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
-import type { HydrationLog, OrderRecord, UserProfile } from '../types/profile';
+import type { BagLineItem } from '../components/BagDrawer';
+import type {
+  HydrationLog,
+  OrderLifecycleState,
+  OrderRecord,
+  OrderReturnRequest,
+  ProductQuestion,
+  UserProfile,
+} from '../types/profile';
 import { DEFAULT_COUNTRY_CODE, normalizeCountryCode } from '../utils/currency';
 
 export interface StudioCreationRecord {
@@ -58,9 +67,21 @@ export interface PersistedChatMessage {
 interface CloudProfilePayload {
   profile: Partial<UserProfile>;
   savedIds: string[];
+  savedForLater: BagLineItem[];
   studentDiscountActive: boolean;
   studentEmail: string;
 }
+
+export type OrderLifecyclePatch =
+  | {
+      orderState: 'cancelled';
+      cancellationReason: string;
+      cancelledAt: string;
+    }
+  | {
+      orderState: 'return_requested' | 'replacement_requested';
+      returnRequest: OrderReturnRequest;
+    };
 
 interface AuthContextValue {
   user: User | null;
@@ -80,11 +101,30 @@ interface AuthContextValue {
   syncProfileToCloud: (payload: {
     profile: UserProfile;
     savedIds: string[];
+    savedForLater?: BagLineItem[];
     studentDiscountActive: boolean;
     studentEmail: string;
   }) => Promise<void>;
+  savePincodeToCloud: (pincode: string) => Promise<boolean>;
   syncHydrationToCloud: (hydration: HydrationLog) => Promise<void>;
   saveOrderToCloud: (order: OrderRecord) => Promise<void>;
+  updateOrderLifecycleInCloud: (
+    order: OrderRecord,
+    patch: OrderLifecyclePatch
+  ) => Promise<boolean>;
+  subscribeProductQuestions: (
+    productId: string,
+    onUpdate: (questions: ProductQuestion[]) => void
+  ) => () => void;
+  submitProductQuestionToCloud: (payload: {
+    productId: string;
+    question: string;
+    authorName?: string;
+  }) => Promise<ProductQuestion | null>;
+  upvoteProductQuestionInCloud: (
+    questionId: string,
+    currentCount: number
+  ) => Promise<boolean>;
   saveCreationToCloud: (creation: {
     kind: 'image' | 'edit' | 'reel';
     title: string;
@@ -106,6 +146,81 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 function sanitizeId(raw: string): string {
   const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
   return cleaned || `id_${Date.now()}`;
+}
+
+function sanitizeBagLineItems(
+  items: BagLineItem[],
+  maxItems: number
+): Record<string, unknown>[] {
+  return items.slice(0, maxItems).map((item) => {
+    const base: Record<string, unknown> = {
+      key: String(item.key).slice(0, 140),
+      productId: String(item.productId).slice(0, 64),
+      name: String(item.name).slice(0, 140),
+      finishName: String(item.finishName).slice(0, 60),
+      sizeLabel: String(item.sizeLabel).slice(0, 40),
+      price: Math.max(0, Number(item.price) || 0),
+      qty: Math.max(1, Math.min(99, Number(item.qty) || 1)),
+      image: String(item.image).slice(0, 500),
+    };
+    if (item.finishId) base.finishId = String(item.finishId).slice(0, 40);
+    if (item.finishHex) base.finishHex = String(item.finishHex).slice(0, 20);
+    if (typeof item.finishIsTransparent === 'boolean') {
+      base.finishIsTransparent = item.finishIsTransparent;
+    }
+    if (item.finishFilter) {
+      base.finishFilter = String(item.finishFilter).slice(0, 140);
+    }
+    if (item.gift?.enabled) {
+      base.gift = {
+        enabled: true,
+        recipientName: (item.gift.recipientName ?? '').trim().slice(0, 60),
+        message: (item.gift.message ?? '').trim().slice(0, 180),
+        giftWrap: Boolean(item.gift.giftWrap),
+        wrapStyle: item.gift.giftWrap ? item.gift.wrapStyle : 'none',
+        wrapFee: item.gift.giftWrap
+          ? Math.max(0, Math.min(50, Number(item.gift.wrapFee) || 0))
+          : 0,
+      };
+    }
+    const cleanInstructions = (item.specialInstructions ?? '')
+      .trim()
+      .slice(0, 240);
+    if (cleanInstructions) {
+      base.specialInstructions = cleanInstructions;
+    }
+    const cleanAllergy = (item.allergyInfo ?? '').trim().slice(0, 240);
+    if (cleanAllergy) {
+      base.allergyInfo = cleanAllergy;
+    }
+    return base;
+  });
+}
+
+function parseSavedForLater(raw: unknown): BagLineItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 30)
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item) => ({
+      key: String(item.key ?? `${item.productId}_${Date.now()}`),
+      productId: String(item.productId ?? ''),
+      name: String(item.name ?? 'Waterholic Bottle'),
+      finishName: String(item.finishName ?? 'Standard'),
+      finishId: typeof item.finishId === 'string' ? item.finishId : undefined,
+      finishHex: typeof item.finishHex === 'string' ? item.finishHex : undefined,
+      finishIsTransparent:
+        typeof item.finishIsTransparent === 'boolean'
+          ? item.finishIsTransparent
+          : undefined,
+      finishFilter:
+        typeof item.finishFilter === 'string' ? item.finishFilter : undefined,
+      sizeLabel: String(item.sizeLabel ?? '750 ml'),
+      price: Math.max(0, Number(item.price) || 0),
+      qty: Math.max(1, Math.min(99, Number(item.qty) || 1)),
+      image: String(item.image ?? ''),
+    }))
+    .filter((item) => Boolean(item.productId));
 }
 
 async function compressDataUrl(dataUrl: string, maxChars = 360000): Promise<string | undefined> {
@@ -252,7 +367,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             data.paymentMethod === 'cod'
               ? data.paymentMethod
               : 'card';
+          const rawState = data.orderState;
+          const orderState: OrderLifecycleState =
+            rawState === 'cancelled' ||
+            rawState === 'return_requested' ||
+            rawState === 'replacement_requested'
+              ? rawState
+              : 'active';
+          const rawRet = data.returnRequest;
+          const returnRequest: OrderReturnRequest | undefined =
+            rawRet && typeof rawRet === 'object'
+              ? {
+                  type: rawRet.type === 'replacement' ? 'replacement' : 'refund',
+                  reason: String(rawRet.reason ?? ''),
+                  pickupSlot: String(rawRet.pickupSlot ?? ''),
+                  requestedAt: String(rawRet.requestedAt ?? ''),
+                  status:
+                    rawRet.status === 'completed' ||
+                    rawRet.status === 'pickup_scheduled'
+                      ? rawRet.status
+                      : 'requested',
+                }
+              : undefined;
           return {
+            firestoreDocId: d.id,
             orderNumber: String(data.orderNumber ?? d.id),
             date: String(data.date ?? ''),
             customerName: String(data.customerName ?? ''),
@@ -281,6 +419,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             shippingCost: Number(data.shippingCost ?? 0),
             total: Number(data.total ?? 0),
             statusStep: (Number(data.statusStep) as 1 | 2 | 3 | 4) || 1,
+            orderState,
+            cancellationReason:
+              typeof data.cancellationReason === 'string'
+                ? data.cancellationReason
+                : undefined,
+            cancelledAt:
+              typeof data.cancelledAt === 'string'
+                ? data.cancelledAt
+                : undefined,
+            returnRequest,
           };
         });
         setCloudOrders(list);
@@ -380,8 +528,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               dailyGoalMl: Number(d.dailyGoalMl ?? 2500),
               memberSince: String(d.memberSince ?? 'Nov 2026'),
               signedIn: true,
+              savedPincode:
+                typeof d.savedPincode === 'string' ? d.savedPincode : '',
             },
             savedIds: Array.isArray(d.savedIds) ? d.savedIds.map(String) : [],
+            savedForLater: parseSavedForLater(d.savedForLater),
             studentDiscountActive: Boolean(d.studentDiscountActive),
             studentEmail: String(d.studentEmail ?? ''),
           };
@@ -415,6 +566,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (payload: {
       profile: UserProfile;
       savedIds: string[];
+      savedForLater?: BagLineItem[];
       studentDiscountActive: boolean;
       studentEmail: string;
     }) => {
@@ -424,42 +576,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const snap = await getDoc(userRef);
         const boundedSaved = payload.savedIds.slice(0, 120);
+        const safePincode = (payload.profile.savedPincode ?? '')
+          .trim()
+          .slice(0, 16);
+        const updatePayload: Record<string, unknown> = {
+          name: payload.profile.name.slice(0, 120) || 'Waterholic Member',
+          email: payload.profile.email.slice(0, 180),
+          phone: payload.profile.phone.slice(0, 40),
+          university: payload.profile.university.slice(0, 120),
+          country: normalizeCountryCode(payload.profile.country),
+          preferredColor: payload.profile.preferredColor.slice(0, 60),
+          dailyGoalMl: Math.max(
+            500,
+            Math.min(8000, Number(payload.profile.dailyGoalMl) || 2500)
+          ),
+          savedIds: boundedSaved,
+          studentDiscountActive: Boolean(payload.studentDiscountActive),
+          studentEmail: payload.studentEmail.slice(0, 180),
+          savedPincode: safePincode,
+          updatedAt: serverTimestamp(),
+        };
+        if (payload.savedForLater) {
+          updatePayload.savedForLater = sanitizeBagLineItems(
+            payload.savedForLater,
+            30
+          );
+        }
         if (snap.exists()) {
-          await updateDoc(userRef, {
-            name: payload.profile.name.slice(0, 120) || 'Waterholic Member',
-            email: payload.profile.email.slice(0, 180),
-            phone: payload.profile.phone.slice(0, 40),
-            university: payload.profile.university.slice(0, 120),
-            country: normalizeCountryCode(payload.profile.country),
-            preferredColor: payload.profile.preferredColor.slice(0, 60),
-            dailyGoalMl: Math.max(
-              500,
-              Math.min(8000, Number(payload.profile.dailyGoalMl) || 2500)
-            ),
-            savedIds: boundedSaved,
-            studentDiscountActive: Boolean(payload.studentDiscountActive),
-            studentEmail: payload.studentEmail.slice(0, 180),
-            updatedAt: serverTimestamp(),
-          });
+          await updateDoc(userRef, updatePayload);
         } else {
           await setDoc(userRef, {
             ownerId: user.uid,
-            name: payload.profile.name.slice(0, 120) || 'Waterholic Member',
-            email: payload.profile.email.slice(0, 180),
-            phone: payload.profile.phone.slice(0, 40),
-            university: payload.profile.university.slice(0, 120),
-            country: normalizeCountryCode(payload.profile.country),
-            preferredColor: payload.profile.preferredColor.slice(0, 60),
-            dailyGoalMl: Math.max(
-              500,
-              Math.min(8000, Number(payload.profile.dailyGoalMl) || 2500)
-            ),
+            ...updatePayload,
             memberSince: payload.profile.memberSince.slice(0, 40) || 'Nov 2026',
-            savedIds: boundedSaved,
-            studentDiscountActive: Boolean(payload.studentDiscountActive),
-            studentEmail: payload.studentEmail.slice(0, 180),
+            savedForLater: payload.savedForLater
+              ? sanitizeBagLineItems(payload.savedForLater, 30)
+              : [],
             createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
           });
         }
       } catch (error) {
@@ -467,6 +620,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     },
     [user]
+  );
+
+  const savePincodeToCloud = useCallback(
+    async (pincode: string): Promise<boolean> => {
+      if (!user) return false;
+      const safePincode = pincode.trim().toUpperCase().slice(0, 16);
+      const userPath = `users/${user.uid}`;
+      const userRef = doc(db, 'users', user.uid);
+      try {
+        await ensureParentUserDoc(user);
+        await updateDoc(userRef, {
+          savedPincode: safePincode,
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch (error) {
+        try {
+          handleFirestoreError(error, OperationType.UPDATE, userPath);
+        } catch {
+          // Keep estimator resilient if offline or rules reject unverified session
+        }
+        return false;
+      }
+    },
+    [user, ensureParentUserDoc]
   );
 
   const syncHydrationToCloud = useCallback(
@@ -513,49 +691,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const safeId = sanitizeId(`${order.orderNumber}_${Date.now()}`);
       const path = `users/${user.uid}/orders/${safeId}`;
       try {
-        const sanitizedItems = order.items.slice(0, 50).map((item) => {
-          const base: Record<string, unknown> = {
-            key: String(item.key).slice(0, 140),
-            productId: String(item.productId).slice(0, 64),
-            name: String(item.name).slice(0, 140),
-            finishName: String(item.finishName).slice(0, 60),
-            sizeLabel: String(item.sizeLabel).slice(0, 40),
-            price: Math.max(0, Number(item.price) || 0),
-            qty: Math.max(1, Math.min(99, Number(item.qty) || 1)),
-            image: String(item.image).slice(0, 500),
-          };
-          if (item.finishId) base.finishId = String(item.finishId).slice(0, 40);
-          if (item.finishHex) base.finishHex = String(item.finishHex).slice(0, 20);
-          if (typeof item.finishIsTransparent === 'boolean') {
-            base.finishIsTransparent = item.finishIsTransparent;
-          }
-          if (item.finishFilter) {
-            base.finishFilter = String(item.finishFilter).slice(0, 140);
-          }
-          if (item.gift?.enabled) {
-            base.gift = {
-              enabled: true,
-              recipientName: (item.gift.recipientName ?? '').trim().slice(0, 60),
-              message: (item.gift.message ?? '').trim().slice(0, 180),
-              giftWrap: Boolean(item.gift.giftWrap),
-              wrapStyle: item.gift.giftWrap ? item.gift.wrapStyle : 'none',
-              wrapFee: item.gift.giftWrap
-                ? Math.max(0, Math.min(50, Number(item.gift.wrapFee) || 0))
-                : 0,
-            };
-          }
-          const cleanInstructions = (item.specialInstructions ?? '')
-            .trim()
-            .slice(0, 240);
-          if (cleanInstructions) {
-            base.specialInstructions = cleanInstructions;
-          }
-          const cleanAllergy = (item.allergyInfo ?? '').trim().slice(0, 240);
-          if (cleanAllergy) {
-            base.allergyInfo = cleanAllergy;
-          }
-          return base;
-        });
+        const sanitizedItems = sanitizeBagLineItems(order.items, 50);
 
         const safeMethod =
           order.paymentMethod === 'upi' ||
@@ -577,6 +713,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           shippingCost: Math.max(0, Number(order.shippingCost) || 0),
           total: Math.max(0, Number(order.total) || 0),
           statusStep: order.statusStep,
+          orderState: order.orderState ?? 'active',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
@@ -604,6 +741,193 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     },
     [user, ensureParentUserDoc]
+  );
+
+  const updateOrderLifecycleInCloud = useCallback(
+    async (order: OrderRecord, patch: OrderLifecyclePatch): Promise<boolean> => {
+      if (!user) return false;
+      const ordersCol = collection(db, 'users', user.uid, 'orders');
+      let targetDocId = order.firestoreDocId;
+      try {
+        if (!targetDocId) {
+          const matchSnap = await getDocs(
+            query(
+              ordersCol,
+              where('ownerId', '==', user.uid),
+              where('orderNumber', '==', order.orderNumber),
+              limit(1)
+            )
+          );
+          if (!matchSnap.empty) {
+            targetDocId = matchSnap.docs[0].id;
+          }
+        }
+        if (!targetDocId) return false;
+        const ref = doc(db, 'users', user.uid, 'orders', sanitizeId(targetDocId));
+        if (patch.orderState === 'cancelled') {
+          await updateDoc(ref, {
+            orderState: 'cancelled',
+            cancellationReason: patch.cancellationReason.trim().slice(0, 160),
+            cancelledAt: patch.cancelledAt.trim().slice(0, 40),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await updateDoc(ref, {
+            orderState: patch.orderState,
+            returnRequest: {
+              type: patch.returnRequest.type,
+              reason: patch.returnRequest.reason.trim().slice(0, 160),
+              pickupSlot: patch.returnRequest.pickupSlot.trim().slice(0, 80),
+              requestedAt: patch.returnRequest.requestedAt.trim().slice(0, 40),
+              status: patch.returnRequest.status,
+            },
+            updatedAt: serverTimestamp(),
+          });
+        }
+        return true;
+      } catch (error) {
+        try {
+          handleFirestoreError(
+            error,
+            OperationType.UPDATE,
+            `users/${user.uid}/orders/${targetDocId ?? order.orderNumber}`
+          );
+        } catch {
+          // Allow optimistic local update to stay responsive
+        }
+        return false;
+      }
+    },
+    [user]
+  );
+
+  const subscribeProductQuestions = useCallback(
+    (productId: string, onUpdate: (questions: ProductQuestion[]) => void) => {
+      const safeProductId = productId.trim().slice(0, 64);
+      if (!safeProductId) {
+        onUpdate([]);
+        return () => {};
+      }
+      const q = query(
+        collection(db, 'productQuestions'),
+        where('productId', '==', safeProductId),
+        limit(30)
+      );
+      return onSnapshot(
+        q,
+        (snap) => {
+          const list: ProductQuestion[] = snap.docs
+            .map((d) => {
+              const data = d.data();
+              const ms = data.createdAt?.toMillis?.() ?? Date.now();
+              return {
+                id: d.id,
+                productId: String(data.productId ?? safeProductId),
+                authorId:
+                  typeof data.authorId === 'string' ? data.authorId : undefined,
+                authorName: String(data.authorName ?? 'Waterholic Shopper'),
+                question: String(data.question ?? ''),
+                answer:
+                  typeof data.answer === 'string' ? data.answer : undefined,
+                answeredBy:
+                  typeof data.answeredBy === 'string'
+                    ? data.answeredBy
+                    : undefined,
+                helpfulCount: Math.max(0, Number(data.helpfulCount) || 0),
+                createdAt: new Date(ms).toLocaleDateString('en-US', {
+                  month: 'short',
+                  day: 'numeric',
+                  year: 'numeric',
+                }),
+                _sortMs: ms,
+              };
+            })
+            .sort((a, b) => b._sortMs - a._sortMs)
+            .map(({ _sortMs: _unused, ...rest }) => rest);
+          onUpdate(list);
+        },
+        () => {
+          // Keep Q&A resilient when offline or rules warming up
+        }
+      );
+    },
+    []
+  );
+
+  const submitProductQuestionToCloud = useCallback(
+    async (payload: {
+      productId: string;
+      question: string;
+      authorName?: string;
+    }): Promise<ProductQuestion | null> => {
+      if (!user) return null;
+      const cleanQuestion = payload.question.trim().slice(0, 300);
+      if (cleanQuestion.length < 5) return null;
+      const safeProductId = payload.productId.trim().slice(0, 64);
+      const qId = sanitizeId(
+        `qa_${safeProductId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+      );
+      const authorName = (
+        payload.authorName ||
+        user.displayName ||
+        'Verified Shopper'
+      )
+        .trim()
+        .slice(0, 80);
+      try {
+        await setDoc(doc(db, 'productQuestions', qId), {
+          productId: safeProductId,
+          authorId: user.uid,
+          authorName,
+          question: cleanQuestion,
+          helpfulCount: 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return {
+          id: qId,
+          productId: safeProductId,
+          authorId: user.uid,
+          authorName,
+          question: cleanQuestion,
+          helpfulCount: 0,
+          createdAt: new Date().toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          }),
+        };
+      } catch (error) {
+        try {
+          handleFirestoreError(
+            error,
+            OperationType.CREATE,
+            `productQuestions/${qId}`
+          );
+        } catch {
+          // Return null so caller falls back gracefully
+        }
+        return null;
+      }
+    },
+    [user]
+  );
+
+  const upvoteProductQuestionInCloud = useCallback(
+    async (questionId: string, currentCount: number): Promise<boolean> => {
+      if (!user) return false;
+      const safeId = sanitizeId(questionId);
+      try {
+        await updateDoc(doc(db, 'productQuestions', safeId), {
+          helpfulCount: Math.max(0, Math.floor(currentCount)) + 1,
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [user]
   );
 
   const saveCreationToCloud = useCallback(
@@ -695,8 +1019,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signOutUser,
         loadCloudUserBundle,
         syncProfileToCloud,
+        savePincodeToCloud,
         syncHydrationToCloud,
         saveOrderToCloud,
+        updateOrderLifecycleInCloud,
+        subscribeProductQuestions,
+        submitProductQuestionToCloud,
+        upvoteProductQuestionInCloud,
         saveCreationToCloud,
         deleteCreationFromCloud,
         saveChatTurnToCloud,

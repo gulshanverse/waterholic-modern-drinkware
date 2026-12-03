@@ -59,6 +59,17 @@ import {
   type PaymentAnimationStage,
 } from './PaymentStatusOverlay';
 import { BagSubtotalBreakdownChart } from './BagSubtotalBreakdownChart';
+import {
+  BagCouponsPanel,
+  BagCrossSellStrip,
+  BagSavedForLaterShelf,
+} from './BagCommerceUpgrades';
+import { PRODUCTS, type Product } from '../data/products';
+import {
+  COUPON_MAP,
+  evaluateCouponEligibility,
+  getCartCrossSellProducts,
+} from '../utils/commerceLaunch';
 
 export type GiftWrapStyleId =
   | 'none'
@@ -159,7 +170,9 @@ export function getGiftWrapLabel(styleId?: GiftWrapStyleId): string {
 
 interface BagDrawerProps {
   open: boolean;
+  initialStep?: 'bag' | 'delivery';
   items: BagLineItem[];
+  savedForLater?: BagLineItem[];
   studentDiscountActive: boolean;
   profile: UserProfile;
   addresses: SavedAddress[];
@@ -168,6 +181,10 @@ interface BagDrawerProps {
   onUpdateItemGift: (key: string, gift: BagItemGiftOptions | undefined) => void;
   onUpdateItemNotes: (key: string, notes: BagItemFulfillmentNotes) => void;
   onRemoveItem: (key: string) => void;
+  onSaveForLater?: (key: string) => void;
+  onMoveSavedToBag?: (key: string) => void;
+  onRemoveSavedForLater?: (key: string) => void;
+  onQuickAddCrossSell?: (product: Product) => void;
   onClearBag: () => void;
   onOrderPlaced: (order: OrderRecord) => void;
   onViewOrderInProfile: () => void;
@@ -181,19 +198,11 @@ const FREE_SHIPPING_THRESHOLD = 18;
 const STANDARD_SHIPPING_FEE = 2;
 const PRIORITY_SHIPPING_FEE = 4;
 
-const PROMO_CODES: Record<
-  string,
-  { label: string; pctOff: number; freeShip?: boolean }
-> = {
-  WATER10: { label: 'WATER10 (10% Off)', pctOff: 0.1 },
-  FIRST10: { label: 'FIRST10 (10% Welcome)', pctOff: 0.1 },
-  CAMPUS15: { label: 'CAMPUS15 (15% Student)', pctOff: 0.15 },
-  FREESHIP: { label: 'FREESHIP (Free Shipping)', pctOff: 0, freeShip: true },
-};
-
 export function BagDrawer({
   open,
+  initialStep = 'bag',
   items,
+  savedForLater = [],
   studentDiscountActive,
   profile,
   addresses,
@@ -202,13 +211,17 @@ export function BagDrawer({
   onUpdateItemGift,
   onUpdateItemNotes,
   onRemoveItem,
+  onSaveForLater,
+  onMoveSavedToBag,
+  onRemoveSavedForLater,
+  onQuickAddCrossSell,
   onClearBag,
   onOrderPlaced,
   onViewOrderInProfile,
 }: BagDrawerProps) {
   const { formatPrice, currency } = useCurrency();
   const [step, setStep] = useState<'bag' | 'delivery' | 'payment' | 'confirmed'>(
-    'bag'
+    initialStep
   );
   const [customerName, setCustomerName] = useState(profile.name);
   const [contact, setContact] = useState(profile.email);
@@ -428,7 +441,15 @@ export function BagDrawer({
     };
   }, [open, gatewayConfig.loaded]);
 
-  // Pre-fill delivery fields from profile & default saved address
+  // Jump straight to delivery when Buy Now opens the drawer
+  useEffect(() => {
+    if (!open) return;
+    if (initialStep === 'delivery' && items.length > 0 && step === 'bag') {
+      setStep('delivery');
+    }
+  }, [open, initialStep, items.length, step]);
+
+  // Pre-fill delivery fields from profile, saved PIN/ZIP & default saved address
   useEffect(() => {
     if (step !== 'delivery') return;
     if (!customerName && profile.name) setCustomerName(profile.name);
@@ -440,6 +461,8 @@ export function BagDrawer({
       const def = addresses.find((a) => a.isDefault) ?? addresses[0];
       setStreetAddress(def.street);
       setCityStateZip(def.cityStateZip);
+    } else if (!cityStateZip && profile.savedPincode) {
+      setCityStateZip(profile.savedPincode);
     }
   }, [
     step,
@@ -453,18 +476,25 @@ export function BagDrawer({
   ]);
 
   const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
-  const promoObj = appliedPromoCode ? PROMO_CODES[appliedPromoCode] : null;
+  const promoObj = appliedPromoCode ? COUPON_MAP[appliedPromoCode] : null;
+  const promoIsEligible = promoObj ? subtotal >= promoObj.minSubtotalUsd : false;
+  const activePromoObj = promoIsEligible ? promoObj : null;
   const effectivePct = Math.max(
     studentDiscountActive ? 0.15 : 0,
-    promoObj?.pctOff ?? 0
+    activePromoObj?.pctOff ?? 0
   );
   const discountAmount = Math.round(subtotal * effectivePct);
   const discountLabel =
     effectivePct === 0
       ? undefined
-      : promoObj && promoObj.pctOff >= (studentDiscountActive ? 0.15 : 0)
-        ? promoObj.label
+      : activePromoObj && activePromoObj.pctOff >= (studentDiscountActive ? 0.15 : 0)
+        ? activePromoObj.label
         : 'Student Discount (15% .edu)';
+
+  const crossSellProducts = useMemo(
+    () => getCartCrossSellProducts(items, PRODUCTS, 3),
+    [items]
+  );
 
   const giftWrapUnits = items.reduce(
     (sum, item) =>
@@ -494,7 +524,8 @@ export function BagDrawer({
   const discountedSubtotal = Math.max(0, subtotal - discountAmount);
   const totalCount = items.reduce((sum, item) => sum + item.qty, 0);
   const qualifiesFreeStandard =
-    discountedSubtotal >= FREE_SHIPPING_THRESHOLD || Boolean(promoObj?.freeShip);
+    discountedSubtotal >= FREE_SHIPPING_THRESHOLD ||
+    Boolean(activePromoObj?.freeShip);
   const standardFee =
     items.length === 0 || qualifiesFreeStandard ? 0 : STANDARD_SHIPPING_FEE;
   const shippingCost =
@@ -607,17 +638,25 @@ export function BagDrawer({
     onClose();
   };
 
-  const handleApplyPromo = (e: React.FormEvent) => {
-    e.preventDefault();
-    const code = promoInput.trim().toUpperCase();
+  const applyCouponByCode = (rawCode: string) => {
+    const code = rawCode.trim().toUpperCase();
     if (!code) return;
-    if (PROMO_CODES[code]) {
-      setAppliedPromoCode(code);
+    const evaluation = evaluateCouponEligibility(code, subtotal);
+    if (evaluation.eligible && evaluation.coupon) {
+      setAppliedPromoCode(evaluation.coupon.code);
       setPromoError('');
       setPromoInput('');
     } else {
-      setPromoError('Invalid code. Try WATER10, FIRST10, CAMPUS15, or FREESHIP.');
+      setPromoError(
+        evaluation.reason ||
+          'Invalid code. Try WATER10, FIRST10, HYDRATE20, CAMPUS15, or FREESHIP.'
+      );
     }
+  };
+
+  const handleApplyPromo = (e: React.FormEvent) => {
+    e.preventDefault();
+    applyCouponByCode(promoInput);
   };
 
   const handleContinueToPayment = (e: React.FormEvent) => {
@@ -1824,16 +1863,25 @@ export function BagDrawer({
               </div>
             </form>
           ) : items.length === 0 ? (
-            <div className="drawer-empty" id="drawer-empty">
-              <p>Your Waterholic bag is empty.</p>
-              <a
-                href="#catalog"
-                className="btn btn-primary btn-sm"
-                id="drawer-empty-cta"
-                onClick={handleClose}
-              >
-                Explore All Products
-              </a>
+            <div className="drawer-empty-stack">
+              <div className="drawer-empty" id="drawer-empty">
+                <p>Your Waterholic bag is empty.</p>
+                <a
+                  href="#catalog"
+                  className="btn btn-primary btn-sm"
+                  id="drawer-empty-cta"
+                  onClick={handleClose}
+                >
+                  Explore All Products
+                </a>
+              </div>
+              {savedForLater.length > 0 && onMoveSavedToBag && onRemoveSavedForLater && (
+                <BagSavedForLaterShelf
+                  items={savedForLater}
+                  onMoveToBag={onMoveSavedToBag}
+                  onRemove={onRemoveSavedForLater}
+                />
+              )}
             </div>
           ) : (
             <div className="drawer-items" id="drawer-items">
@@ -1879,14 +1927,25 @@ export function BagDrawer({
                       <div className="bag-item-info">
                         <div className="bag-item-top">
                           <div className="bag-item-name">{item.name}</div>
-                          <button
-                            type="button"
-                            className="bag-remove-btn"
-                            aria-label={`Remove ${item.name}`}
-                            onClick={() => onRemoveItem(item.key)}
-                          >
-                            Remove
-                          </button>
+                          <div className="bag-item-top-actions">
+                            {onSaveForLater && (
+                              <button
+                                type="button"
+                                className="bag-save-later-btn"
+                                onClick={() => onSaveForLater(item.key)}
+                              >
+                                Save for later
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="bag-remove-btn"
+                              aria-label={`Remove ${item.name}`}
+                              onClick={() => onRemoveItem(item.key)}
+                            >
+                              Remove
+                            </button>
+                          </div>
                         </div>
                         <div className="bag-item-meta tabular-nums">
                           {item.finishName} · {item.sizeLabel} ·{' '}
@@ -2245,13 +2304,13 @@ export function BagDrawer({
                 );
               })}
 
-              {/* Promo Code Box */}
+              {/* Promo Code Box & Available Coupons Sheet */}
               <div className="promo-box">
                 <form className="promo-row" onSubmit={handleApplyPromo}>
                   <input
                     type="text"
                     className="promo-input"
-                    placeholder="Promo code (WATER10, FIRST10, CAMPUS15, FREESHIP)"
+                    placeholder="Promo code (WATER10, HYDRATE20, CAMPUS15, FREESHIP)"
                     aria-label="Promo code"
                     value={promoInput}
                     onChange={(e) => {
@@ -2264,9 +2323,13 @@ export function BagDrawer({
                   </button>
                 </form>
                 {promoError && <p className="form-error">{promoError}</p>}
-                {appliedPromoCode && (
+                {appliedPromoCode && COUPON_MAP[appliedPromoCode] && (
                   <div className="promo-applied-row">
-                    <span>Applied: {PROMO_CODES[appliedPromoCode].label}</span>
+                    <span>
+                      {promoIsEligible
+                        ? `Applied: ${COUPON_MAP[appliedPromoCode].label}`
+                        : `${appliedPromoCode} needs ${formatPrice(Math.max(0, COUPON_MAP[appliedPromoCode].minSubtotalUsd - subtotal))} more`}
+                    </span>
                     <button
                       type="button"
                       className="bag-remove-btn"
@@ -2276,6 +2339,12 @@ export function BagDrawer({
                     </button>
                   </div>
                 )}
+                <BagCouponsPanel
+                  subtotal={subtotal}
+                  appliedPromoCode={appliedPromoCode}
+                  onApplyCode={applyCouponByCode}
+                  onRemoveCode={() => setAppliedPromoCode(null)}
+                />
               </div>
 
               {/* Subtotal Breakdown Visual Chart (Savings vs Total) */}
@@ -2291,6 +2360,23 @@ export function BagDrawer({
                 standardShippingFeeValue={STANDARD_SHIPPING_FEE}
                 formatPrice={formatPrice}
               />
+
+              {/* Complete Your Ritual Contextual Cross-Sell */}
+              {onQuickAddCrossSell && crossSellProducts.length > 0 && (
+                <BagCrossSellStrip
+                  products={crossSellProducts}
+                  onQuickAdd={onQuickAddCrossSell}
+                />
+              )}
+
+              {/* Saved for Later Shelf */}
+              {savedForLater.length > 0 && onMoveSavedToBag && onRemoveSavedForLater && (
+                <BagSavedForLaterShelf
+                  items={savedForLater}
+                  onMoveToBag={onMoveSavedToBag}
+                  onRemove={onRemoveSavedForLater}
+                />
+              )}
             </div>
           )}
         </div>

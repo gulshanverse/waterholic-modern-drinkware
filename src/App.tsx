@@ -55,6 +55,11 @@ import { ARBottleScannerModal } from './components/ARBottleScannerModal';
 import { FastFlowPriceWave } from './components/FastFlowPriceWave';
 import { AmbientCursorGlow } from './components/AmbientCursorGlow';
 import { HydrationProgressRing } from './components/HydrationProgressRing';
+import { LiveSearchOverlay } from './components/LiveSearchOverlay';
+import {
+  MobileBottomNav,
+  type MobileNavDestination,
+} from './components/MobileBottomNav';
 import {
   DAYPART_META,
   formatShortLocalTime,
@@ -108,6 +113,7 @@ import type {
   HydrationLog,
   HydrationMilestoneStats,
   OrderRecord,
+  OrderReturnRequest,
   ProductReview,
   SavedAddress,
   UserProfile,
@@ -345,7 +351,14 @@ export default function App() {
   const [bag, setBag] = useState<BagLineItem[]>(() =>
     readStored<BagLineItem[]>('wh_bag_v1', [])
   );
+  const [savedForLater, setSavedForLater] = useState<BagLineItem[]>(() =>
+    readStored<BagLineItem[]>('wh_saved_for_later_v1', [])
+  );
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
+  const [bagInitialStep, setBagInitialStep] = useState<'bag' | 'delivery'>('bag');
+  const [liveSearchOpen, setLiveSearchOpen] = useState<boolean>(false);
+  const [mobileNavDest, setMobileNavDest] =
+    useState<MobileNavDestination>('home');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showBackTop, setShowBackTop] = useState<boolean>(false);
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState<boolean>(false);
@@ -489,6 +502,7 @@ export default function App() {
     syncProfileToCloud,
     syncHydrationToCloud,
     saveOrderToCloud,
+    updateOrderLifecycleInCloud,
   } = useAuth();
   const cloudHydratedUidRef = useRef<string | null>(null);
   const scrollProgressRef = useRef<HTMLDivElement | null>(null);
@@ -863,6 +877,10 @@ export default function App() {
   }, [bag]);
 
   useEffect(() => {
+    writeStored('wh_saved_for_later_v1', savedForLater);
+  }, [savedForLater]);
+
+  useEffect(() => {
     writeStored('wh_saved_v1', Array.from(savedIds));
   }, [savedIds]);
 
@@ -935,6 +953,9 @@ export default function App() {
           if (profileDoc.savedIds.length > 0) {
             setSavedIds(new Set(profileDoc.savedIds));
           }
+          if (profileDoc.savedForLater && profileDoc.savedForLater.length > 0) {
+            setSavedForLater(profileDoc.savedForLater);
+          }
           if (profileDoc.studentDiscountActive) {
             setStudentDiscountActive(true);
             if (profileDoc.studentEmail) setStudentEmail(profileDoc.studentEmail);
@@ -969,13 +990,14 @@ export default function App() {
     });
   }, [user, cloudOrders]);
 
-  // Debounced cloud sync whenever profile, saved wishlist, or student discount updates
+  // Debounced cloud sync whenever profile, saved wishlist, savedForLater, or student discount updates
   useEffect(() => {
     if (!user || cloudHydratedUidRef.current !== user.uid) return;
     const t = window.setTimeout(() => {
       void syncProfileToCloud({
         profile,
         savedIds: Array.from(savedIds),
+        savedForLater,
         studentDiscountActive,
         studentEmail,
       }).catch(() => {});
@@ -985,6 +1007,7 @@ export default function App() {
     user,
     profile,
     savedIds,
+    savedForLater,
     studentDiscountActive,
     studentEmail,
     syncProfileToCloud,
@@ -1006,6 +1029,26 @@ export default function App() {
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  // Open Live Search overlay with '/' shortcut when not focused on an input
+  useEffect(() => {
+    const onSlashKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const activeTag = (document.activeElement?.tagName ?? '').toLowerCase();
+      if (
+        activeTag === 'input' ||
+        activeTag === 'textarea' ||
+        activeTag === 'select' ||
+        (document.activeElement as HTMLElement | null)?.isContentEditable
+      ) {
+        return;
+      }
+      e.preventDefault();
+      setLiveSearchOpen(true);
+    };
+    window.addEventListener('keydown', onSlashKey);
+    return () => window.removeEventListener('keydown', onSlashKey);
   }, []);
 
   // Refresh ScrollTrigger whenever dynamic catalog height changes
@@ -1730,6 +1773,110 @@ export default function App() {
     setBag((prev) => prev.filter((item) => item.key !== key));
   };
 
+  const handleSaveForLater = useCallback(
+    (key: string) => {
+      const target = bag.find((item) => item.key === key);
+      if (!target) return;
+      setBag((prev) => prev.filter((item) => item.key !== key));
+      setSavedForLater((prev) => {
+        const filtered = prev.filter((item) => item.key !== key);
+        return [{ ...target, qty: 1 }, ...filtered].slice(0, 30);
+      });
+      showToast(`Saved ${target.name} for later`);
+    },
+    [bag, showToast]
+  );
+
+  const handleMoveSavedToBag = useCallback(
+    (key: string) => {
+      const target = savedForLater.find((item) => item.key === key);
+      if (!target) return;
+      setSavedForLater((prev) => prev.filter((item) => item.key !== key));
+      setBag((prev) => {
+        const idx = prev.findIndex((item) => item.key === key);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = { ...next[idx], qty: Math.min(99, next[idx].qty + target.qty) };
+          return next;
+        }
+        return [...prev, target];
+      });
+      showToast(`Moved ${target.name} to your bag`);
+    },
+    [savedForLater, showToast]
+  );
+
+  const handleRemoveSavedForLater = useCallback((key: string) => {
+    setSavedForLater((prev) => prev.filter((item) => item.key !== key));
+  }, []);
+
+  const handleQuickAddCrossSell = useCallback(
+    (product: Product) => {
+      const defaultFinish = product.finishes[0];
+      const defaultSize =
+        product.sizes.find((s) => s.priceDelta === 0) ?? product.sizes[0];
+      handleAddCatalogProduct({
+        product,
+        finish: defaultFinish,
+        sizeLabel: defaultSize?.label ?? product.capacity,
+        unitPrice: product.price + (defaultSize?.priceDelta ?? 0),
+        qty: 1,
+      });
+    },
+    [handleAddCatalogProduct]
+  );
+
+  const handleBuyNow = useCallback(
+    (payload: AddToBagPayload) => {
+      handleAddCatalogProduct(payload);
+      setActiveModal(null);
+      setBagInitialStep('delivery');
+      setDrawerOpen(true);
+    },
+    [handleAddCatalogProduct]
+  );
+
+  const handleAddProductBundle = useCallback(
+    (bundlePayloads: AddToBagPayload[]) => {
+      if (bundlePayloads.length === 0) return;
+      setBag((prev) => {
+        const next = [...prev];
+        for (const payload of bundlePayloads) {
+          const key = `${payload.product.id}__${payload.finish.id}__${payload.sizeLabel}`;
+          const idx = next.findIndex((item) => item.key === key);
+          if (idx >= 0) {
+            next[idx] = { ...next[idx], qty: Math.min(99, next[idx].qty + payload.qty) };
+          } else {
+            next.push({
+              key,
+              productId: payload.product.id,
+              name: payload.product.name,
+              finishName: payload.finish.name,
+              finishId: payload.finish.id,
+              finishHex: payload.finish.hex,
+              finishIsTransparent: payload.finish.isTransparent,
+              finishFilter: payload.finish.filter,
+              sizeLabel: payload.sizeLabel,
+              price: payload.unitPrice,
+              qty: payload.qty,
+              image: payload.product.image,
+            });
+          }
+        }
+        return next;
+      });
+      showToast(`Added ${bundlePayloads.length} bundle items to your bag`);
+    },
+    [showToast]
+  );
+
+  const handleSavePincode = useCallback((code: string) => {
+    const cleaned = code.trim().slice(0, 16);
+    setProfile((prev) =>
+      prev.savedPincode === cleaned ? prev : { ...prev, savedPincode: cleaned }
+    );
+  }, []);
+
   const toggleSaveProduct = useCallback((productId: string) => {
     setSavedIds((prev) => {
       const next = new Set(prev);
@@ -2061,6 +2208,88 @@ export default function App() {
     [user, saveOrderToCloud]
   );
 
+  const handleCancelOrder = useCallback(
+    async (orderNumber: string, reason: string) => {
+      const target = orders.find((o) => o.orderNumber === orderNumber);
+      if (!target) return;
+      const cancelledAt = new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+      const safeReason = reason.trim().slice(0, 160);
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.orderNumber === orderNumber
+            ? {
+                ...o,
+                orderState: 'cancelled',
+                cancellationReason: safeReason,
+                cancelledAt,
+              }
+            : o
+        )
+      );
+      if (user) {
+        await updateOrderLifecycleInCloud(target, {
+          orderState: 'cancelled',
+          cancellationReason: safeReason,
+          cancelledAt,
+        });
+      }
+      showToast(`Order #${orderNumber} cancelled. Refund initiated if prepaid.`);
+    },
+    [orders, user, updateOrderLifecycleInCloud, showToast]
+  );
+
+  const handleRequestOrderReturn = useCallback(
+    async (
+      orderNumber: string,
+      request: Omit<OrderReturnRequest, 'requestedAt' | 'status'>
+    ) => {
+      const target = orders.find((o) => o.orderNumber === orderNumber);
+      if (!target) return;
+      const fullRequest: OrderReturnRequest = {
+        type: request.type,
+        reason: request.reason.trim().slice(0, 160),
+        pickupSlot: request.pickupSlot.trim().slice(0, 80),
+        requestedAt: new Date().toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        }),
+        status: 'pickup_scheduled',
+      };
+      const nextState =
+        request.type === 'replacement'
+          ? 'replacement_requested'
+          : 'return_requested';
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.orderNumber === orderNumber
+            ? {
+                ...o,
+                orderState: nextState,
+                returnRequest: fullRequest,
+              }
+            : o
+        )
+      );
+      if (user) {
+        await updateOrderLifecycleInCloud(target, {
+          orderState: nextState,
+          returnRequest: fullRequest,
+        });
+      }
+      showToast(
+        request.type === 'replacement'
+          ? `Free replacement scheduled for Order #${orderNumber}`
+          : `Return & refund pickup scheduled for Order #${orderNumber}`
+      );
+    },
+    [orders, user, updateOrderLifecycleInCloud, showToast]
+  );
+
   const handleReorderItems = useCallback(
     (itemsToReorder: BagLineItem[], orderNumber?: string) => {
       if (!itemsToReorder || itemsToReorder.length === 0) return;
@@ -2150,11 +2379,43 @@ export default function App() {
   }, []);
 
   const jumpToSearch = () => {
-    catalogHostRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    window.setTimeout(() => {
-      searchInputRef.current?.focus();
-    }, 280);
+    setLiveSearchOpen(true);
   };
+
+  const handleApplyCatalogSearch = useCallback((term: string) => {
+    setShowSavedOnly(false);
+    setSelectedCategory('all');
+    setSearchQuery(term);
+    catalogHostRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
+  const handleMobileNavSelect = useCallback((dest: MobileNavDestination) => {
+    setMobileNavDest(dest);
+    if (dest === 'home') {
+      setDrawerOpen(false);
+      setProfileDrawerOpen(false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (dest === 'shop') {
+      setDrawerOpen(false);
+      setProfileDrawerOpen(false);
+      catalogHostRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    } else if (dest === 'bag') {
+      setProfileDrawerOpen(false);
+      setBagInitialStep('bag');
+      setDrawerOpen(true);
+    } else if (dest === 'orders') {
+      setDrawerOpen(false);
+      setProfileInitialTab('orders');
+      setProfileDrawerOpen(true);
+    } else if (dest === 'profile') {
+      setDrawerOpen(false);
+      setProfileInitialTab('overview');
+      setProfileDrawerOpen(true);
+    }
+  }, []);
 
   const jumpToCategory = (catId: CategoryId) => {
     setShowSavedOnly(false);
@@ -4011,7 +4272,7 @@ export default function App() {
         onShowToast={showToast}
       />
 
-      {/* Product Detail Quick View Modal + Verified Reviews */}
+      {/* Product Detail Quick View Modal + Verified Reviews + Buy Now + Q&A */}
       <ProductModal
         product={activeModal?.product ?? null}
         initialFinishId={activeModal?.finishId}
@@ -4020,12 +4281,16 @@ export default function App() {
           activeModal ? customReviews[activeModal.product.id] ?? [] : []
         }
         defaultAuthor={profile.name}
+        savedPincode={profile.savedPincode ?? ''}
         hydration={hydration}
         hydrationHistory={hydrationHistory}
         dailyGoalMl={profile.dailyGoalMl}
         onClose={handleCloseQuickView}
         onToggleSave={toggleSaveProduct}
         onAddToBag={handleAddCatalogProduct}
+        onBuyNow={handleBuyNow}
+        onAddBundleToBag={handleAddProductBundle}
+        onSavePincode={handleSavePincode}
         onSelectProduct={(nextProduct, finishId) =>
           handleOpenQuickView(nextProduct, finishId)
         }
@@ -4059,24 +4324,33 @@ export default function App() {
         onClose={() => setShareProductTarget(null)}
       />
 
-      {/* Slide-Over Multi-Product Order Bag, Promo Codes & Express Checkout Drawer */}
+      {/* Slide-Over Multi-Product Order Bag, Promo Codes, Save for Later & Express Checkout Drawer */}
       <BagDrawer
         open={drawerOpen}
+        initialStep={bagInitialStep}
         items={bag}
+        savedForLater={savedForLater}
         studentDiscountActive={studentDiscountActive}
         profile={profile}
         addresses={addresses}
-        onClose={() => setDrawerOpen(false)}
+        onClose={() => {
+          setDrawerOpen(false);
+          setBagInitialStep('bag');
+        }}
         onUpdateQty={updateBagQty}
         onUpdateItemGift={updateBagItemGift}
         onUpdateItemNotes={updateBagItemNotes}
         onRemoveItem={removeBagItem}
+        onSaveForLater={handleSaveForLater}
+        onMoveSavedToBag={handleMoveSavedToBag}
+        onRemoveSavedForLater={handleRemoveSavedForLater}
+        onQuickAddCrossSell={handleQuickAddCrossSell}
         onClearBag={() => setBag([])}
         onOrderPlaced={handleOrderPlaced}
         onViewOrderInProfile={() => openProfileAt('orders')}
       />
 
-      {/* Slide-Over Web Profile Hub: Member Details, Daily Hydration Tracker, Order Tracking, Addresses & Wishlist */}
+      {/* Slide-Over Web Profile Hub: Member Details, Daily Hydration Tracker, Order Tracking, Cancel/Return & Wishlist */}
       <ProfileDrawer
         open={profileDrawerOpen}
         initialTab={profileInitialTab}
@@ -4100,6 +4374,18 @@ export default function App() {
         onQuickViewProduct={(product) => handleOpenQuickView(product)}
         onAddToBag={handleAddCatalogProduct}
         onReorderItems={handleReorderItems}
+        onCancelOrder={handleCancelOrder}
+        onRequestOrderReturn={handleRequestOrderReturn}
+      />
+
+      {/* Live Search Autocomplete Overlay */}
+      <LiveSearchOverlay
+        open={liveSearchOpen}
+        initialQuery={searchQuery}
+        onClose={() => setLiveSearchOpen(false)}
+        onSelectProduct={(product) => handleOpenQuickView(product)}
+        onAddToBag={handleAddCatalogProduct}
+        onApplyCatalogSearch={handleApplyCatalogSearch}
       />
 
       {/* Side-by-Side Product Comparison Modal */}
@@ -4302,6 +4588,22 @@ export default function App() {
           ↑
         </button>
       )}
+
+      {/* Sticky Mobile App-Style Bottom Navigation Bar */}
+      <MobileBottomNav
+        activeDestination={
+          drawerOpen
+            ? 'bag'
+            : profileDrawerOpen
+              ? profileInitialTab === 'orders'
+                ? 'orders'
+                : 'profile'
+              : mobileNavDest
+        }
+        bagCount={totalQty}
+        hidden={Boolean(activeModal || liveSearchOpen || compareModalOpen)}
+        onSelect={handleMobileNavSelect}
+      />
     </CurrencyProvider>
   );
 }

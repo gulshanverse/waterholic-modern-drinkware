@@ -7,6 +7,7 @@ import {
   Share2,
   Star,
   ThumbsUp,
+  Zap,
 } from 'lucide-react';
 import { CATEGORY_MAP, PRODUCTS, type Product } from '../data/products';
 import type { HydrationLog, ProductReview } from '../types/profile';
@@ -14,6 +15,9 @@ import type { AddToBagPayload } from './CatalogSection';
 import { BottleColorImage } from './BottleColorImage';
 import { ProductModalSkeleton } from './ShimmerSkeletons';
 import { FastFlowEfficiencyChart } from './FastFlowEfficiencyChart';
+import { PinDeliveryEstimator } from './PinDeliveryEstimator';
+import { ProductCommerceBlocks } from './ProductCommerceBlocks';
+import { ProductQaSection } from './ProductQaSection';
 import {
   triggerAddToBagHaptic,
   triggerHeartBurstAnimation,
@@ -28,12 +32,16 @@ interface ProductModalProps {
   isLoading?: boolean;
   customReviews: ProductReview[];
   defaultAuthor: string;
+  savedPincode?: string;
   hydration?: HydrationLog;
   hydrationHistory?: Record<string, number>;
   dailyGoalMl?: number;
   onClose: () => void;
   onToggleSave: (productId: string) => void;
   onAddToBag: (payload: AddToBagPayload) => void;
+  onBuyNow?: (payload: AddToBagPayload) => void;
+  onAddBundleToBag?: (items: AddToBagPayload[]) => void;
+  onSavePincode?: (code: string) => void;
   onSelectProduct: (product: Product, finishId?: string) => void;
   onShareProduct?: (product: Product, finishId: string) => void;
   onSubmitReview: (
@@ -223,12 +231,16 @@ export function ProductModal({
   isLoading = false,
   customReviews,
   defaultAuthor,
+  savedPincode = '',
   hydration,
   hydrationHistory,
   dailyGoalMl = 2500,
   onClose,
   onToggleSave,
   onAddToBag,
+  onBuyNow,
+  onAddBundleToBag,
+  onSavePincode,
   onSelectProduct,
   onShareProduct,
   onSubmitReview,
@@ -394,6 +406,23 @@ export function ProductModal({
     window.setTimeout(() => {
       onClose();
     }, 320);
+  };
+
+  const handleBuyNowClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    triggerAddToBagHaptic(e.currentTarget);
+    const payload: AddToBagPayload = {
+      product,
+      finish: activeFinish,
+      sizeLabel: activeSize?.label ?? product.capacity,
+      unitPrice,
+      qty,
+    };
+    if (onBuyNow) {
+      onBuyNow(payload);
+    } else {
+      onAddToBag(payload);
+      onClose();
+    }
   };
 
   const handlePostReview = (e: React.FormEvent) => {
@@ -623,53 +652,95 @@ export function ProductModal({
               </div>
             </div>
 
-            {/* Quantity + Save + Full-Clarity Primary Add to Bag CTA */}
-            <div className="modal-purchase-row">
-              <div className="modal-qty-stepper" aria-label="Quantity">
+            {/* Quantity + Save + Full-Clarity Primary Add to Bag & Express Buy Now */}
+            <div className="modal-purchase-stack">
+              <div className="modal-purchase-row">
+                <div className="modal-qty-stepper" aria-label="Quantity">
+                  <button
+                    type="button"
+                    className="qty-btn"
+                    aria-label="Decrease quantity"
+                    onClick={() => setQty((q) => Math.max(1, q - 1))}
+                  >
+                    −
+                  </button>
+                  <span className="bag-qty tabular-nums">{qty}</span>
+                  <button
+                    type="button"
+                    className="qty-btn"
+                    aria-label="Increase quantity"
+                    onClick={() => setQty((q) => q + 1)}
+                  >
+                    +
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  className="qty-btn"
-                  aria-label="Decrease quantity"
-                  onClick={() => setQty((q) => Math.max(1, q - 1))}
+                  className={`btn btn-primary modal-add-btn${modalJustAdded ? ' is-added' : ''}`}
+                  onClick={handleAdd}
                 >
-                  −
+                  {modalJustAdded ? 'Added to Bag ✓' : `Add to Bag · ${formatPrice(lineTotal)}`}
                 </button>
-                <span className="bag-qty tabular-nums">{qty}</span>
+
                 <button
                   type="button"
-                  className="qty-btn"
-                  aria-label="Increase quantity"
-                  onClick={() => setQty((q) => q + 1)}
+                  className={`btn btn-ghost modal-save-btn${isSaved ? ' is-saved' : ''}`}
+                  onClick={(e) => {
+                    triggerHeartBurstAnimation(e.currentTarget, !isSaved);
+                    onToggleSave(product.id);
+                  }}
+                  aria-pressed={isSaved}
                 >
-                  +
+                  <Heart
+                    size={16}
+                    fill={isSaved ? 'currentColor' : 'none'}
+                    aria-hidden="true"
+                  />
+                  <span>{isSaved ? 'Saved' : 'Save'}</span>
                 </button>
               </div>
 
-              <button
-                type="button"
-                className={`btn btn-primary modal-add-btn${modalJustAdded ? ' is-added' : ''}`}
-                onClick={handleAdd}
-              >
-                {modalJustAdded ? 'Added to Bag ✓' : `Add to Bag · ${formatPrice(lineTotal)}`}
-              </button>
-
-              <button
-                type="button"
-                className={`btn btn-ghost modal-save-btn${isSaved ? ' is-saved' : ''}`}
-                onClick={(e) => {
-                  triggerHeartBurstAnimation(e.currentTarget, !isSaved);
-                  onToggleSave(product.id);
-                }}
-                aria-pressed={isSaved}
-              >
-                <Heart
-                  size={16}
-                  fill={isSaved ? 'currentColor' : 'none'}
-                  aria-hidden="true"
-                />
-                <span>{isSaved ? 'Saved' : 'Save'}</span>
-              </button>
+              {onBuyNow && (
+                <button
+                  type="button"
+                  className="btn modal-buy-now-btn"
+                  onClick={handleBuyNowClick}
+                >
+                  <Zap size={15} aria-hidden="true" />
+                  <span>Buy Now · Express Checkout ({formatPrice(lineTotal)})</span>
+                </button>
+              )}
             </div>
+
+            {/* PIN Code Delivery & Local Hub Availability Estimator */}
+            <PinDeliveryEstimator
+              product={product}
+              activeFinishId={activeFinish.id}
+              activeSizeLabel={activeSize?.label ?? product.capacity}
+              unitPrice={unitPrice}
+              savedPincode={savedPincode}
+              onSavePincode={onSavePincode}
+            />
+
+            {/* Offers & Frequently Bought Together */}
+            <ProductCommerceBlocks
+              product={product}
+              activeFinishId={activeFinish.id}
+              activeSizeLabel={activeSize?.label ?? product.capacity}
+              unitPrice={unitPrice}
+              onAddBundleToBag={(bundleItems) => {
+                if (onAddBundleToBag) {
+                  onAddBundleToBag(bundleItems);
+                } else {
+                  bundleItems.forEach((b) => onAddToBag(b));
+                }
+              }}
+              onSelectProduct={(nextProd) => {
+                modalRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                onSelectProduct(nextProd);
+              }}
+            />
 
             {/* Customer Reviews + Interactive 5-Star Rating + Read More Reviews */}
             <div className="modal-reviews">
@@ -912,6 +983,9 @@ export function ProductModal({
                 </div>
               )}
             </div>
+
+            {/* Customer Questions & Answers */}
+            <ProductQaSection product={product} defaultAuthor={defaultAuthor} />
           </div>
         </div>
         )}
@@ -1012,6 +1086,33 @@ export function ProductModal({
               })}
             </div>
           </section>
+        )}
+
+        {/* Mobile Sticky Buy Bar */}
+        {!isLoading && !detailHydrating && (
+          <div className="pdp-mobile-sticky-bar" aria-label="Quick purchase actions">
+            <div className="pdp-mobile-sticky-price">
+              <span className="pdp-mobile-sticky-variant">{activeFinish.name}</span>
+              <strong className="tabular-nums">{formatPrice(lineTotal)}</strong>
+            </div>
+            <div className="pdp-mobile-sticky-actions">
+              <button
+                type="button"
+                className="btn btn-ghost pdp-mobile-add-btn"
+                onClick={handleAdd}
+              >
+                {modalJustAdded ? 'Added ✓' : 'Add to Bag'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary pdp-mobile-buy-btn"
+                onClick={handleBuyNowClick}
+              >
+                <Zap size={14} aria-hidden="true" />
+                <span>Buy Now</span>
+              </button>
+            </div>
+          </div>
         )}
       </div>
     </div>
