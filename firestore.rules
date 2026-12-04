@@ -56,7 +56,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'name', 'email', 'phone', 'university', 'country', 'preferredColor',
           'dailyGoalMl', 'memberSince', 'savedIds', 'studentDiscountActive',
-          'studentEmail', 'savedPincode', 'savedForLater', 'createdAt', 'updatedAt'
+          'studentEmail', 'savedPincode', 'savedForLater', 'referralCode', 'referredByCode',
+          'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
@@ -80,6 +81,8 @@ service cloud.firestore {
           && data.savedForLater.size() <= 30
           && (data.savedForLater.size() == 0 || data.savedForLater[0] is map)
         ))
+        && (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() <= 20 && data.referralCode.matches('^[A-Z0-9\\-]*$')))
+        && (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 20 && data.referredByCode.matches('^[A-Z0-9\\-]*$')))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -289,6 +292,55 @@ service cloud.firestore {
         && data.coPurchaseCount is number && data.coPurchaseCount >= 1 && data.coPurchaseCount <= 1000000
         && data.lastPurchasedAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidReferralCode(data, code) {
+      return data.keys().hasAll(['code', 'ownerId', 'ownerName', 'createdAt'])
+        && data.keys().hasOnly(['code', 'ownerId', 'ownerName', 'createdAt'])
+        && data.code is string && data.code == code && data.code.size() >= 4 && data.code.size() <= 20
+        && data.code.matches('^[A-Z0-9\\-]+$')
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReferralClaim(data, claimId) {
+      return data.keys().hasAll([
+          'referrerId', 'referredUserId', 'referredName', 'referralCode',
+          'status', 'rewardLabel', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'referrerId', 'referredUserId', 'referredName', 'referralCode',
+          'status', 'rewardLabel', 'createdAt'
+        ])
+        && data.referrerId is string && isValidId(data.referrerId)
+        && data.referredUserId is string && data.referredUserId == claimId && isValidId(data.referredUserId)
+        && data.referredName is string && data.referredName.size() >= 1 && data.referredName.size() <= 80
+        && data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 20
+        && data.referralCode.matches('^[A-Z0-9\\-]+$')
+        && data.status == 'completed'
+        && data.rewardLabel is string && data.rewardLabel.size() >= 1 && data.rewardLabel.size() <= 80
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReferralActivity(data) {
+      return data.keys().hasAll([
+          'referrerId', 'referralCode', 'status', 'title', 'detail', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'referrerId', 'referralCode', 'status', 'title', 'detail',
+          'actorId', 'actorName', 'badgeName', 'createdAt'
+        ])
+        && data.referrerId is string && isValidId(data.referrerId)
+        && data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 20
+        && data.referralCode.matches('^[A-Z0-9\\-]+$')
+        && data.status in ['link_shared', 'link_clicked', 'pending_purchase', 'badge_unlocked']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.detail is string && data.detail.size() >= 2 && data.detail.size() <= 240
+        && (!('actorId' in data) || (data.actorId is string && isValidId(data.actorId)))
+        && (!('actorName' in data) || (data.actorName is string && data.actorName.size() <= 80))
+        && (!('badgeName' in data) || (data.badgeName is string && data.badgeName.size() <= 80))
+        && data.createdAt is timestamp;
     }
 
     // Admins Collection (Server-Managed RBAC)
@@ -557,6 +609,99 @@ service cloud.firestore {
       );
     }
 
+    // Non-Enumerable Member Referral Code Lookups
+    match /referralCodes/{code} {
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(code)
+        && isValidReferralCode(incoming(), code)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(code)
+        && isValidReferralCode(incoming(), code)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName']);
+
+      allow delete: if isAdmin() && isValidId(code);
+    }
+
+    // Immutable Friend Referrals (One Claim Per User, Anti-Self-Referral, Glacier Elite Tier Ledger)
+    match /referrals/{claimId} {
+      allow get: if isSignedIn() && isValidId(claimId) && (
+        resource.data.referrerId == request.auth.uid ||
+        resource.data.referredUserId == request.auth.uid ||
+        isAdmin()
+      );
+
+      // Secure Query Enforcer: Zero get() calls inside allow list
+      allow list: if isSignedIn() && (
+        resource.data.referrerId == request.auth.uid ||
+        resource.data.referredUserId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(claimId)
+        && claimId == request.auth.uid
+        && isValidReferralClaim(incoming(), claimId)
+        && incoming().referredUserId == request.auth.uid
+        && incoming().referrerId != request.auth.uid
+        && incoming().status == 'completed'
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/referralCodes/$(incoming().referralCode))
+        && get(/databases/$(database)/documents/referralCodes/$(incoming().referralCode)).data.ownerId == incoming().referrerId;
+
+      allow update: if false;
+
+      allow delete: if isAdmin() && isValidId(claimId);
+    }
+
+    // Immutable Referral Activity Feed (Link Shared, Link Clicked, Pending Purchase, Badge Unlocked)
+    match /referralActivity/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && (
+        resource.data.referrerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      // Secure Query Enforcer: Zero get() calls inside allow list
+      allow list: if isSignedIn() && (
+        resource.data.referrerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(eventId)
+        && isValidReferralActivity(incoming())
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/referralCodes/$(incoming().referralCode))
+        && get(/databases/$(database)/documents/referralCodes/$(incoming().referralCode)).data.ownerId == incoming().referrerId
+        && (
+          // Referrer logs their own link shares or unlocked Glacier Elite badge milestones
+          (
+            incoming().referrerId == request.auth.uid
+            && incoming().status in ['link_shared', 'badge_unlocked']
+          ) ||
+          // Referred friend logs Link Clicked or Pending Purchase on another member's link
+          (
+            incoming().referrerId != request.auth.uid
+            && incoming().status in ['link_clicked', 'pending_purchase']
+            && ('actorId' in incoming())
+            && incoming().actorId == request.auth.uid
+          )
+        );
+
+      allow update: if false;
+
+      allow delete: if isAdmin() && isValidId(eventId);
+    }
+
     // Private User Profiles & Subcollections
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -581,7 +726,8 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'email', 'phone', 'university', 'country', 'preferredColor',
               'dailyGoalMl', 'savedIds', 'studentDiscountActive',
-              'studentEmail', 'savedPincode', 'savedForLater', 'updatedAt'
+              'studentEmail', 'savedPincode', 'savedForLater',
+              'referralCode', 'referredByCode', 'updatedAt'
             ])
           )
         );

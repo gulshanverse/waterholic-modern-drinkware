@@ -451,6 +451,7 @@ async function startServer() {
   });
 
   // Mount Vite middleware in development, static dist in production
+  let viteServer: { close: () => Promise<void> } | null = null;
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -462,6 +463,7 @@ async function startServer() {
       },
       appType: 'spa',
     });
+    viteServer = vite;
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
@@ -471,9 +473,27 @@ async function startServer() {
     });
   }
 
+  server.on('error', (err) => {
+    console.error('[Waterholic server] HTTP error:', err);
+    process.exit(1);
+  });
+
   server.listen(PORT, HOST, () => {
     console.log(`Waterholic full-stack server running on http://${HOST}:${PORT}`);
   });
+
+  const shutdown = async () => {
+    try {
+      wss.close();
+      if (viteServer) await viteServer.close();
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 1500).unref();
+    } catch {
+      process.exit(0);
+    }
+  };
+  process.once('SIGINT', () => void shutdown());
+  process.once('SIGTERM', () => void shutdown());
 }
 
 startServer().catch((err) => {

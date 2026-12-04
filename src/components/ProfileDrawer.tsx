@@ -31,7 +31,7 @@ import {
   normalizeCountryCode,
   type CountryCode,
 } from '../utils/currency';
-import { AlertTriangle, ArrowRight, ClipboardList, Cloud, Download, Gift, Globe, LogIn, LogOut, RotateCcw, Trash2, Truck } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ClipboardList, Cloud, Download, Gift, Globe, LogIn, LogOut, RotateCcw, Snowflake, Trash2, Truck } from 'lucide-react';
 import {
   triggerAddToBagHaptic,
   triggerHeartBurstAnimation,
@@ -51,9 +51,12 @@ import {
   OrderLifecycleDialog,
   type OrderLifecycleDialogMode,
 } from './OrderLifecycleDialog';
+import { ReferFriendPanel } from './ReferFriendPanel';
+import { evaluateGlacierEliteStatus } from '../utils/referrals';
 
 export type ProfileTab =
   | 'overview'
+  | 'referrals'
   | 'orders'
   | 'reorder'
   | 'addresses'
@@ -97,6 +100,8 @@ interface ProfileDrawerProps {
     orderNumber: string,
     request: Omit<OrderReturnRequest, 'requestedAt' | 'status'>
   ) => Promise<void> | void;
+  pendingReferralCode?: string | null;
+  onShowToast?: (message: string) => void;
 }
 
 const ORDER_STEPS = ['Confirmed', 'Shipped', 'Out for Delivery', 'Delivered'];
@@ -126,8 +131,21 @@ export function ProfileDrawer({
   onReorderItems,
   onCancelOrder,
   onRequestOrderReturn,
+  pendingReferralCode,
+  onShowToast,
 }: ProfileDrawerProps) {
-  const { user, authLoading, authError, signInWithGoogle, signOutUser } = useAuth();
+  const {
+    user,
+    authLoading,
+    authError,
+    cloudReferrals,
+    signInWithGoogle,
+    signOutUser,
+  } = useAuth();
+  const glacierStatus = useMemo(
+    () => evaluateGlacierEliteStatus(cloudReferrals.length),
+    [cloudReferrals.length]
+  );
   const { countryCode, currency, setCountryCode, formatPrice } = useCurrency();
   const [activeTab, setActiveTab] = useState<ProfileTab>(initialTab ?? 'overview');
   const [lifecycleDialog, setLifecycleDialog] =
@@ -387,6 +405,15 @@ export function ProfileDrawer({
                 <span className="tabular-nums">
                   {currency.countryName} ({currency.symbol.trim()} {currency.currencyCode})
                 </span>
+                {glacierStatus.isGlacierElite && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="glacier-header-badge">
+                      <Snowflake size={11} aria-hidden="true" />
+                      {glacierStatus.currentTier.shortLabel}
+                    </span>
+                  </>
+                )}
                 {studentDiscountActive && (
                   <>
                     <span aria-hidden="true">·</span>
@@ -437,6 +464,13 @@ export function ProfileDrawer({
           {(
             [
               { id: 'overview', label: 'Profile' },
+              {
+                id: 'referrals',
+                label:
+                  cloudReferrals.length > 0
+                    ? `Refer (${cloudReferrals.length})`
+                    : 'Refer & Earn',
+              },
               { id: 'orders', label: `Orders (${orders.length})` },
               { id: 'reorder', label: 'Reorder History' },
               { id: 'addresses', label: `Addresses (${addresses.length})` },
@@ -449,6 +483,7 @@ export function ProfileDrawer({
               role="tab"
               aria-selected={activeTab === tab.id}
               className={`profile-tab-btn${activeTab === tab.id ? ' is-active' : ''}`}
+              data-testid={`profile-tab-${tab.id}`}
               onClick={() => setActiveTab(tab.id)}
             >
               {tab.label}
@@ -506,6 +541,46 @@ export function ProfileDrawer({
                     {authError}
                   </p>
                 )}
+              </div>
+
+              {/* Compact Refer a Friend & Glacier Elite Status Card */}
+              <div className="profile-card glacier-overview-teaser">
+                <div className="glacier-teaser-row">
+                  <div className="glacier-teaser-info">
+                    <span className="glacier-teaser-icon" aria-hidden="true">
+                      <Snowflake size={16} />
+                    </span>
+                    <div>
+                      <span className="order-tracking-kicker">
+                        {glacierStatus.isGlacierElite
+                          ? `Glacier Elite · Tier ${glacierStatus.currentTier.level}`
+                          : 'Refer a Friend'}
+                      </span>
+                      <h3 className="tabular-nums">
+                        {glacierStatus.isGlacierElite
+                          ? `${glacierStatus.currentTier.name} (${cloudReferrals.length} ${
+                              cloudReferrals.length === 1 ? 'friend' : 'friends'
+                            })`
+                          : 'Unlock Glacier Elite Badge Tiers'}
+                      </h3>
+                      <p className="profile-muted">
+                        {glacierStatus.nextTier
+                          ? `Share your unique link — ${glacierStatus.referralsToNext} more ${
+                              glacierStatus.referralsToNext === 1 ? 'friend' : 'friends'
+                            } unlocks ${glacierStatus.nextTier.shortLabel}.`
+                          : 'Maximum Sovereign Glacier Elite tier unlocked.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-card-secondary glacier-teaser-btn"
+                    onClick={() => setActiveTab('referrals')}
+                  >
+                    Invite
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </button>
+                </div>
               </div>
 
               {/* Compact Latest Order Status Summary */}
@@ -1520,6 +1595,14 @@ export function ProfileDrawer({
                 })
               )}
             </div>
+          )}
+
+          {/* TAB 6: REFER A FRIEND & GLACIER ELITE BADGE TIERS */}
+          {activeTab === 'referrals' && (
+            <ReferFriendPanel
+              pendingReferralCode={pendingReferralCode}
+              onShowToast={onShowToast}
+            />
           )}
         </div>
       </aside>

@@ -45,9 +45,18 @@ import type {
   ProductAnswer,
   ProductQaTopic,
   ProductQuestion,
+  ReferralActivityEvent,
+  ReferralActivityStatus,
+  ReferralRecord,
   UserProfile,
 } from '../types/profile';
 import { DEFAULT_COUNTRY_CODE, normalizeCountryCode } from '../utils/currency';
+import {
+  clearPendingReferralCode,
+  evaluateGlacierEliteStatus,
+  generateReferralCodeForUid,
+  normalizeReferralCode,
+} from '../utils/referrals';
 
 export interface StudioCreationRecord {
   id: string;
@@ -94,6 +103,21 @@ interface AuthContextValue {
   cloudCreations: StudioCreationRecord[];
   cloudOrders: OrderRecord[];
   cloudChatHistory: PersistedChatMessage[];
+  myReferralCode: string;
+  cloudReferrals: ReferralRecord[];
+  cloudReferralActivity: ReferralActivityEvent[];
+  claimedReferralCode: string | null;
+  claimedReferrerName: string | null;
+  claimReferralCodeInCloud: (code: string) => Promise<{
+    ok: boolean;
+    message: string;
+    referrerName?: string;
+    rewardCode?: string;
+  }>;
+  recordReferralShareEventInCloud: (
+    channel: 'copy_link' | 'copy_code' | 'web_share'
+  ) => Promise<void>;
+  recordReferralClickInCloud: (code: string) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
   loadCloudUserBundle: (
@@ -279,6 +303,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [cloudCreations, setCloudCreations] = useState<StudioCreationRecord[]>([]);
   const [cloudOrders, setCloudOrders] = useState<OrderRecord[]>([]);
   const [cloudChatHistory, setCloudChatHistory] = useState<PersistedChatMessage[]>([]);
+  const [myReferralCode, setMyReferralCode] = useState<string>('');
+  const [cloudReferrals, setCloudReferrals] = useState<ReferralRecord[]>([]);
+  const [cloudReferralActivity, setCloudReferralActivity] = useState<
+    ReferralActivityEvent[]
+  >([]);
+  const [claimedReferralCode, setClaimedReferralCode] = useState<string | null>(null);
+  const [claimedReferrerName, setClaimedReferrerName] = useState<string | null>(null);
 
   const ensureParentUserDoc = useCallback(async (u: User) => {
     const userPath = `users/${u.uid}`;
@@ -325,6 +356,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setCloudCreations([]);
         setCloudOrders([]);
         setCloudChatHistory([]);
+        setMyReferralCode('');
+        setCloudReferrals([]);
+        setCloudReferralActivity([]);
+        setClaimedReferralCode(null);
+        setClaimedReferrerName(null);
       }
     });
     return () => unsub();
@@ -500,12 +536,227 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     );
 
+    // Provision unique referral code, load user's claim status & subscribe to successful referrals
+    let cancelled = false;
+    const initReferralState = async () => {
+      try {
+        await ensureParentUserDoc(user);
+        const userRef = doc(db, 'users', user.uid);
+        const userSnap = await getDoc(userRef);
+        const existingUserCode =
+          userSnap.exists() && typeof userSnap.data().referralCode === 'string'
+            ? normalizeReferralCode(userSnap.data().referralCode)
+            : '';
+
+        let resolvedCode =
+          existingUserCode.length >= 4
+            ? existingUserCode
+            : generateReferralCodeForUid(user.uid);
+        const ownerName = (
+          (userSnap.exists() && typeof userSnap.data().name === 'string'
+            ? userSnap.data().name
+            : user.displayName) || 'Waterholic Member'
+        )
+          .trim()
+          .slice(0, 80);
+
+        const codeRef = doc(db, 'referralCodes', resolvedCode);
+        const codeSnap = await getDoc(codeRef);
+        if (!codeSnap.exists()) {
+          await setDoc(codeRef, {
+            code: resolvedCode,
+            ownerId: user.uid,
+            ownerName,
+            createdAt: serverTimestamp(),
+          });
+        } else if (codeSnap.data().ownerId !== user.uid) {
+          resolvedCode = generateReferralCodeForUid(user.uid, user.uid.slice(-4));
+          const fallbackRef = doc(db, 'referralCodes', resolvedCode);
+          const fallbackSnap = await getDoc(fallbackRef);
+          if (!fallbackSnap.exists()) {
+            await setDoc(fallbackRef, {
+              code: resolvedCode,
+              ownerId: user.uid,
+              ownerName,
+              createdAt: serverTimestamp(),
+            });
+          }
+        }
+
+        if (userSnap.exists() && existingUserCode !== resolvedCode) {
+          await updateDoc(userRef, {
+            referralCode: resolvedCode,
+            updatedAt: serverTimestamp(),
+          }).catch(() => {});
+        }
+
+        if (!cancelled) {
+          setMyReferralCode(resolvedCode);
+        }
+
+        // Check whether this member has already claimed a friend's referral invite
+        const ownClaimSnap = await getDoc(doc(db, 'referrals', user.uid));
+        if (ownClaimSnap.exists() && !cancelled) {
+          const claimData = ownClaimSnap.data();
+          const claimedCode = String(claimData.referralCode ?? '');
+          setClaimedReferralCode(claimedCode || null);
+          if (claimedCode) {
+            const refCodeSnap = await getDoc(doc(db, 'referralCodes', claimedCode)).catch(
+              () => null
+            );
+            if (refCodeSnap?.exists() && !cancelled) {
+              setClaimedReferrerName(String(refCodeSnap.data().ownerName ?? 'a friend'));
+            }
+          }
+        }
+      } catch (error) {
+        try {
+          handleFirestoreError(error, OperationType.WRITE, 'referralCodes');
+        } catch {
+          // Keep UI resilient; compute deterministic fallback preview
+          if (!cancelled) {
+            setMyReferralCode(generateReferralCodeForUid(user.uid));
+          }
+        }
+      }
+    };
+    void initReferralState();
+
+    const referralsQuery = query(
+      collection(db, 'referrals'),
+      where('referrerId', '==', user.uid),
+      limit(50)
+    );
+    const unsubReferrals = onSnapshot(
+      referralsQuery,
+      (snap) => {
+        const list: ReferralRecord[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            const ts = data.createdAt?.toMillis?.() ?? Date.now();
+            return {
+              id: d.id,
+              referrerId: String(data.referrerId ?? user.uid),
+              referredUserId: String(data.referredUserId ?? d.id),
+              referredName: String(data.referredName ?? 'Waterholic Friend'),
+              referralCode: String(data.referralCode ?? ''),
+              status: 'completed' as const,
+              rewardLabel: String(
+                data.rewardLabel ?? 'Glacier Elite +1 · GLACIER15'
+              ),
+              createdAt: new Date(ts).toLocaleDateString('en-US', {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric',
+              }),
+              createdAtMs: ts,
+            };
+          })
+          .sort((a, b) => b.createdAtMs - a.createdAtMs);
+        setCloudReferrals(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'referrals');
+        } catch {
+          // Resilient listener
+        }
+      }
+    );
+
+    const referralActivityQuery = query(
+      collection(db, 'referralActivity'),
+      where('referrerId', '==', user.uid),
+      limit(40)
+    );
+    const unsubReferralActivity = onSnapshot(
+      referralActivityQuery,
+      (snap) => {
+        const list: ReferralActivityEvent[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            const ts = data.createdAt?.toMillis?.() ?? Date.now();
+            const rawStatus = String(data.status ?? 'link_clicked');
+            const status: ReferralActivityStatus =
+              rawStatus === 'link_shared' ||
+              rawStatus === 'link_clicked' ||
+              rawStatus === 'pending_purchase' ||
+              rawStatus === 'badge_unlocked'
+                ? rawStatus
+                : 'link_clicked';
+            return {
+              id: d.id,
+              referrerId: String(data.referrerId ?? user.uid),
+              referralCode: String(data.referralCode ?? ''),
+              status,
+              title: String(data.title ?? 'Referral Activity'),
+              detail: String(data.detail ?? ''),
+              actorId:
+                typeof data.actorId === 'string' ? data.actorId : undefined,
+              actorName:
+                typeof data.actorName === 'string' ? data.actorName : undefined,
+              badgeName:
+                typeof data.badgeName === 'string' ? data.badgeName : undefined,
+              createdAt: new Date(ts).toLocaleDateString('en-US', {
+                month: 'short',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+              }),
+              createdAtMs: ts,
+            };
+          })
+          .sort((a, b) => b.createdAtMs - a.createdAtMs);
+        setCloudReferralActivity(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'referralActivity');
+        } catch {
+          // Resilient listener
+        }
+      }
+    );
+
     return () => {
+      cancelled = true;
       unsubCreations();
       unsubOrders();
       unsubChat();
+      unsubReferrals();
+      unsubReferralActivity();
     };
-  }, [user]);
+  }, [user, ensureParentUserDoc]);
+
+  // Automatically record deterministic 'badge_unlocked' events when Glacier Elite tiers unlock
+  useEffect(() => {
+    if (!user || !myReferralCode || cloudReferrals.length === 0) return;
+    const status = evaluateGlacierEliteStatus(cloudReferrals.length);
+    if (status.unlockedEliteTiers.length === 0) return;
+
+    const existingIds = new Set(cloudReferralActivity.map((ev) => ev.id));
+    status.unlockedEliteTiers.forEach((tier) => {
+      const eventId = sanitizeId(`badge_${user.uid}_${tier.id}`);
+      if (existingIds.has(eventId)) return;
+      const eventRef = doc(db, 'referralActivity', eventId);
+      void getDoc(eventRef)
+        .then((snap) => {
+          if (snap.exists()) return;
+          return setDoc(eventRef, {
+            referrerId: user.uid,
+            referralCode: myReferralCode,
+            status: 'badge_unlocked',
+            title: `${tier.name} Unlocked`,
+            detail: `${tier.perkTitle} unlocked after reaching ${tier.minReferrals} verified ${
+              tier.minReferrals === 1 ? 'referral' : 'referrals'
+            }.`,
+            badgeName: tier.shortLabel,
+            createdAt: serverTimestamp(),
+          });
+        })
+        .catch(() => {});
+    });
+  }, [user, myReferralCode, cloudReferrals.length, cloudReferralActivity]);
 
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
@@ -1333,6 +1584,206 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user, ensureParentUserDoc]
   );
 
+  const claimReferralCodeInCloud = useCallback(
+    async (
+      rawCode: string
+    ): Promise<{
+      ok: boolean;
+      message: string;
+      referrerName?: string;
+      rewardCode?: string;
+    }> => {
+      if (!user) {
+        return {
+          ok: false,
+          message: 'Please sign in with Google to redeem a friend referral code.',
+        };
+      }
+      const code = normalizeReferralCode(rawCode);
+      if (code.length < 4 || code.length > 20) {
+        return {
+          ok: false,
+          message: 'Enter a valid Waterholic referral code (e.g. WH-7K4M9P).',
+        };
+      }
+      if (myReferralCode && code === myReferralCode) {
+        return {
+          ok: false,
+          message: 'You cannot redeem your own referral code. Share it with a friend instead!',
+        };
+      }
+
+      const claimPath = `referrals/${user.uid}`;
+      try {
+        await ensureParentUserDoc(user);
+
+        const existingClaim = await getDoc(doc(db, 'referrals', user.uid));
+        if (existingClaim.exists()) {
+          const prevCode = String(existingClaim.data().referralCode ?? '');
+          setClaimedReferralCode(prevCode || code);
+          clearPendingReferralCode();
+          return {
+            ok: false,
+            message: prevCode
+              ? `You already redeemed referral code ${prevCode}. Each account can claim one invite.`
+              : 'You have already redeemed a friend referral invite.',
+          };
+        }
+
+        const codeSnap = await getDoc(doc(db, 'referralCodes', code));
+        if (!codeSnap.exists()) {
+          return {
+            ok: false,
+            message: `Referral code "${code}" was not found. Double-check the link from your friend.`,
+          };
+        }
+
+        const codeData = codeSnap.data();
+        const referrerId = String(codeData.ownerId ?? '');
+        const referrerName = String(codeData.ownerName ?? 'a Waterholic member');
+
+        if (!referrerId || referrerId === user.uid) {
+          return {
+            ok: false,
+            message: 'You cannot redeem your own referral code. Share it with a friend instead!',
+          };
+        }
+
+        const referredName = (user.displayName || user.email?.split('@')[0] || 'Waterholic Friend')
+          .trim()
+          .slice(0, 80);
+
+        await setDoc(doc(db, 'referrals', user.uid), {
+          referrerId,
+          referredUserId: user.uid,
+          referredName,
+          referralCode: code,
+          status: 'completed',
+          rewardLabel: 'Glacier Elite +1 · GLACIER15',
+          createdAt: serverTimestamp(),
+        });
+
+        // Log 'Pending Purchase' in the referrer's Activity Feed
+        const pendingEventId = sanitizeId(`pending_${code}_${user.uid}`);
+        await setDoc(doc(db, 'referralActivity', pendingEventId), {
+          referrerId,
+          referralCode: code,
+          status: 'pending_purchase',
+          title: `${referredName} claimed your invite`,
+          detail: 'Pending Purchase · GLACIER15 unlocked and ready for their first bottle order.',
+          actorId: user.uid,
+          actorName: referredName,
+          createdAt: serverTimestamp(),
+        }).catch(() => {});
+
+        await updateDoc(doc(db, 'users', user.uid), {
+          referredByCode: code,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+
+        setClaimedReferralCode(code);
+        setClaimedReferrerName(referrerName);
+        clearPendingReferralCode();
+
+        return {
+          ok: true,
+          referrerName,
+          rewardCode: 'GLACIER15',
+          message: `Invite from ${referrerName} confirmed! Use code GLACIER15 in your bag for 15% off.`,
+        };
+      } catch (error) {
+        try {
+          handleFirestoreError(error, OperationType.CREATE, claimPath);
+        } catch {
+          // Return clean user-facing message
+        }
+        return {
+          ok: false,
+          message:
+            'Could not verify that referral code right now. Ensure your account email is verified and try again.',
+        };
+      }
+    },
+    [user, myReferralCode, ensureParentUserDoc]
+  );
+
+  const recordReferralShareEventInCloud = useCallback(
+    async (channel: 'copy_link' | 'copy_code' | 'web_share') => {
+      if (!user || !myReferralCode) return;
+      // Avoid flooding the feed with repeated clicks within the same minute
+      const minuteBucket = Math.floor(Date.now() / 60000);
+      const eventId = sanitizeId(`share_${channel}_${user.uid}_${minuteBucket}`);
+      const titleMap = {
+        copy_link: 'Referral link copied',
+        copy_code: `Invite code ${myReferralCode} copied`,
+        web_share: 'Referral invite shared',
+      };
+      const detailMap = {
+        copy_link: 'Waiting for your friend to click the link and claim GLACIER15.',
+        copy_code: 'Ready for a friend to redeem inside Refer & Earn.',
+        web_share: 'Sent via native share sheet — tracking link clicks in real time.',
+      };
+      try {
+        const ref = doc(db, 'referralActivity', eventId);
+        const snap = await getDoc(ref);
+        if (snap.exists()) return;
+        await setDoc(ref, {
+          referrerId: user.uid,
+          referralCode: myReferralCode,
+          status: 'link_shared',
+          title: titleMap[channel],
+          detail: detailMap[channel],
+          createdAt: serverTimestamp(),
+        });
+      } catch {
+        // Non-blocking activity log
+      }
+    },
+    [user, myReferralCode]
+  );
+
+  const recordReferralClickInCloud = useCallback(
+    async (rawCode: string) => {
+      if (!user) return;
+      const code = normalizeReferralCode(rawCode);
+      if (code.length < 4 || code.length > 20) return;
+      if (myReferralCode && code === myReferralCode) return;
+      try {
+        const codeSnap = await getDoc(doc(db, 'referralCodes', code));
+        if (!codeSnap.exists()) return;
+        const referrerId = String(codeSnap.data().ownerId ?? '');
+        if (!referrerId || referrerId === user.uid) return;
+
+        const clickEventId = sanitizeId(`click_${code}_${user.uid}`);
+        const clickRef = doc(db, 'referralActivity', clickEventId);
+        const existingClick = await getDoc(clickRef);
+        if (existingClick.exists()) return;
+
+        const visitorName = (
+          user.displayName ||
+          user.email?.split('@')[0] ||
+          'A friend'
+        )
+          .trim()
+          .slice(0, 80);
+
+        await setDoc(clickRef, {
+          referrerId,
+          referralCode: code,
+          status: 'link_clicked',
+          title: `${visitorName} opened your invite link`,
+          detail: `Link Clicked via ${code} · Viewing Waterholic storefront.`,
+          actorId: user.uid,
+          actorName: visitorName,
+          createdAt: serverTimestamp(),
+        });
+      } catch {
+        // Non-blocking activity log
+      }
+    },
+    [user, myReferralCode]
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -1342,6 +1793,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         cloudCreations,
         cloudOrders,
         cloudChatHistory,
+        myReferralCode,
+        cloudReferrals,
+        cloudReferralActivity,
+        claimedReferralCode,
+        claimedReferrerName,
+        claimReferralCodeInCloud,
+        recordReferralShareEventInCloud,
+        recordReferralClickInCloud,
         signInWithGoogle,
         signOutUser,
         loadCloudUserBundle,

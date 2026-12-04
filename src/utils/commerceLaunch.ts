@@ -71,6 +71,15 @@ export const STORE_COUPONS: StoreCoupon[] = [
     tag: 'Student',
   },
   {
+    code: 'GLACIER15',
+    title: '15% Glacier Elite Referral Perk',
+    label: 'GLACIER15 (15% Referral)',
+    description: 'Exclusive 15% referral reward for invited friends and Glacier Elite members.',
+    pctOff: 0.15,
+    minSubtotalUsd: 0,
+    tag: 'Glacier Elite',
+  },
+  {
     code: 'FREESHIP',
     title: 'Free Express Dispatch',
     label: 'FREESHIP (Free Shipping)',

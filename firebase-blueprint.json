@@ -77,6 +77,16 @@
           "type": "array",
           "description": "Bounded list of cart items saved for later (max 30)."
         },
+        "referralCode": {
+          "type": "string",
+          "description": "Unique member referral code for inviting friends.",
+          "maxLength": 20
+        },
+        "referredByCode": {
+          "type": "string",
+          "description": "Referral code redeemed by this member, if any.",
+          "maxLength": 20
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -679,6 +689,146 @@
         "updatedAt"
       ]
     },
+    "ReferralCodeDoc": {
+      "title": "Member Referral Code Lookup",
+      "description": "Non-enumerable lookup mapping a unique Waterholic referral code to its owning member.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "ownerId", "ownerName", "createdAt"]
+    },
+    "ReferralClaimDoc": {
+      "title": "Completed Friend Referral Claim",
+      "description": "Immutable record of a successful friend referral keyed by the referred user's UID to prevent duplicates and unlock Glacier Elite tiers.",
+      "type": "object",
+      "properties": {
+        "referrerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referredUserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referredName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "referralCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["completed"]
+        },
+        "rewardLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "referrerId",
+        "referredUserId",
+        "referredName",
+        "referralCode",
+        "status",
+        "rewardLabel",
+        "createdAt"
+      ]
+    },
+    "ReferralActivityDoc": {
+      "title": "Referral Link Activity Feed Event",
+      "description": "Immutable activity feed record tracking shared referral link statuses including Link Clicked, Pending Purchase, and Badge Unlocked.",
+      "type": "object",
+      "properties": {
+        "referrerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referralCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["link_shared", "link_clicked", "pending_purchase", "badge_unlocked"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 240
+        },
+        "actorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "badgeName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "referrerId",
+        "referralCode",
+        "status",
+        "title",
+        "detail",
+        "createdAt"
+      ]
+    },
     "AdminDoc": {
       "title": "Admin Role Document",
       "description": "Server-managed admin membership lookup document.",
@@ -735,6 +885,18 @@
     "/purchasePatterns/{pairId}": {
       "schema": { "$ref": "#/entities/PurchasePatternDoc" },
       "description": "Publicly readable co-purchase counts tracking Frequently Bought Together patterns."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeDoc" },
+      "description": "Non-enumerable direct-get lookup mapping a unique referral code to its owner."
+    },
+    "/referrals/{claimId}": {
+      "schema": { "$ref": "#/entities/ReferralClaimDoc" },
+      "description": "Immutable completed friend referral records keyed by referred user UID for Glacier Elite tier tracking."
+    },
+    "/referralActivity/{eventId}": {
+      "schema": { "$ref": "#/entities/ReferralActivityDoc" },
+      "description": "Immutable referral activity feed events tracking Link Clicked, Pending Purchase, and Badge Unlocked statuses."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminDoc" },

@@ -21,6 +21,59 @@ export interface UserProfile {
   memberSince: string;
   signedIn: boolean;
   savedPincode?: string;
+  referralCode?: string;
+  referredByCode?: string;
+}
+
+export type GlacierEliteTierId =
+  | 'explorer'
+  | 'frost'
+  | 'permafrost'
+  | 'summit'
+  | 'sovereign';
+
+export interface GlacierEliteTier {
+  id: GlacierEliteTierId;
+  level: number;
+  name: string;
+  shortLabel: string;
+  minReferrals: number;
+  perkTitle: string;
+  perkDescription: string;
+  rewardCode?: string;
+  accentColor: string;
+}
+
+export interface ReferralRecord {
+  id: string;
+  referrerId: string;
+  referredUserId: string;
+  referredName: string;
+  referralCode: string;
+  status: 'completed';
+  rewardLabel: string;
+  createdAt: string;
+  createdAtMs: number;
+}
+
+export type ReferralActivityStatus =
+  | 'link_shared'
+  | 'link_clicked'
+  | 'pending_purchase'
+  | 'badge_unlocked';
+
+export interface ReferralActivityEvent {
+  id: string;
+  referrerId: string;
+  referralCode: string;
+  status: ReferralActivityStatus;
+  title: string;
+  detail: string;
+  actorId?: string;
+  actorName?: string;
+  badgeName?: string;
+  createdAt: string;
+  createdAtMs: number;
 }
 
 export interface HydrationLog {

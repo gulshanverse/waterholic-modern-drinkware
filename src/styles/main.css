@@ -21414,6 +21414,784 @@ h4 {
   }
 }
 
+/* ==========================================================================
+   REFER A FRIEND, GLACIER ELITE TIERS & ACTIVITY FEED
+   ========================================================================== */
+.glacier-header-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(2, 132, 199, 0.14);
+  border: 1px solid rgba(2, 132, 199, 0.32);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.glacier-overview-teaser {
+  background: linear-gradient(
+    135deg,
+    rgba(2, 132, 199, 0.08) 0%,
+    var(--surface) 65%
+  );
+  border-color: rgba(2, 132, 199, 0.24);
+}
+
+.glacier-teaser-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.glacier-teaser-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+}
+
+.glacier-teaser-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(2, 132, 199, 0.14);
+  color: var(--accent);
+}
+
+.glacier-teaser-info h3 {
+  margin: 2px 0 3px;
+  font-size: 14.5px;
+}
+
+.glacier-teaser-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 0 13px;
+  font-size: 12.5px;
+}
+
+.glacier-status-card {
+  background: linear-gradient(
+    145deg,
+    rgba(2, 132, 199, 0.1) 0%,
+    var(--surface) 60%
+  );
+  border-color: rgba(2, 132, 199, 0.28);
+}
+
+.glacier-status-card.is-elite {
+  background: linear-gradient(
+    145deg,
+    rgba(2, 132, 199, 0.18) 0%,
+    rgba(14, 165, 233, 0.06) 55%,
+    var(--surface) 100%
+  );
+  border-color: rgba(2, 132, 199, 0.45);
+}
+
+.glacier-status-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.glacier-crest-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.28);
+}
+
+.glacier-kicker {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 2px;
+}
+
+.glacier-status-copy h3 {
+  margin: 0 0 4px;
+  font-size: 17px;
+}
+
+.glacier-progress-block {
+  margin-top: 14px;
+}
+
+.glacier-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  margin-bottom: 7px;
+}
+
+.glacier-progress-meta strong {
+  color: var(--text-primary);
+}
+
+.glacier-progress-track {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.glacier-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent) 0%, #38bdf8 100%);
+  transition: width 360ms var(--ease-out);
+}
+
+.glacier-reward-strip {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.glacier-reward-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.glacier-reward-info strong {
+  color: var(--text-primary);
+  letter-spacing: 0.04em;
+}
+
+.glacier-copy-perk-btn {
+  min-height: 34px;
+  padding: 0 11px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.referral-link-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.referral-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.referral-code-pill {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  flex: 1;
+}
+
+.referral-code-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+}
+
+.referral-code-pill strong {
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  color: var(--text-primary);
+}
+
+.referral-inline-btn {
+  min-height: 38px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.referral-url-box {
+  margin-top: 10px;
+}
+
+.referral-url-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.referral-share-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.referral-share-actions button {
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.referral-guest-gate {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.referral-guest-gate button {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Referral Activity Feed */
+.referral-activity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.referral-activity-filter-btn {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 160ms var(--ease-out), background 160ms var(--ease-out), color 160ms var(--ease-out);
+}
+
+.referral-activity-filter-btn:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.referral-activity-filter-btn.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.referral-activity-empty {
+  margin-top: 14px;
+  padding: 16px 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.referral-activity-stages {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.referral-status-arrow {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.referral-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.referral-status-pill.is-clicked {
+  background: rgba(2, 132, 199, 0.14);
+  color: #0284c7;
+}
+
+.referral-status-pill.is-pending {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+}
+
+.referral-status-pill.is-unlocked {
+  background: rgba(5, 150, 105, 0.14);
+  color: #047857;
+}
+
+.referral-status-pill.is-shared {
+  background: rgba(100, 116, 139, 0.14);
+  color: var(--text-secondary);
+}
+
+[data-theme='dark'] .referral-status-pill.is-clicked {
+  color: #38bdf8;
+}
+
+[data-theme='dark'] .referral-status-pill.is-pending {
+  color: #fbbf24;
+}
+
+[data-theme='dark'] .referral-status-pill.is-unlocked {
+  color: #34d399;
+}
+
+.referral-activity-list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.referral-activity-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.referral-activity-dot {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.referral-activity-dot.is-clicked {
+  background: rgba(2, 132, 199, 0.14);
+  color: #0284c7;
+}
+
+.referral-activity-dot.is-pending {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+}
+
+.referral-activity-dot.is-unlocked {
+  background: rgba(5, 150, 105, 0.14);
+  color: #047857;
+}
+
+.referral-activity-dot.is-shared {
+  background: rgba(100, 116, 139, 0.14);
+  color: var(--text-secondary);
+}
+
+[data-theme='dark'] .referral-activity-dot.is-clicked {
+  color: #38bdf8;
+}
+
+[data-theme='dark'] .referral-activity-dot.is-pending {
+  color: #fbbf24;
+}
+
+[data-theme='dark'] .referral-activity-dot.is-unlocked {
+  color: #34d399;
+}
+
+.referral-activity-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.referral-activity-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.referral-activity-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.referral-activity-title {
+  display: block;
+  font-size: 13.5px;
+  color: var(--text-primary);
+  margin-bottom: 2px;
+}
+
+.referral-activity-detail {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+/* Glacier Elite Tier Grid */
+.glacier-tier-counter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.glacier-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.glacier-tier-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  opacity: 0.78;
+  transition: border-color 180ms var(--ease-out), opacity 180ms var(--ease-out);
+}
+
+.glacier-tier-card.is-unlocked {
+  opacity: 1;
+  border-color: rgba(2, 132, 199, 0.36);
+  background: linear-gradient(
+    180deg,
+    rgba(2, 132, 199, 0.07) 0%,
+    var(--bg) 100%
+  );
+}
+
+.glacier-tier-card.is-current {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px rgba(2, 132, 199, 0.25);
+}
+
+.glacier-tier-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.glacier-tier-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.glacier-tier-card.is-unlocked .glacier-tier-icon {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.glacier-tier-req {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.glacier-tier-name {
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.glacier-tier-perk-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.glacier-tier-desc {
+  margin: 2px 0 6px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  flex: 1;
+}
+
+.glacier-state-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--surface);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+
+.glacier-state-pill.is-unlocked {
+  background: rgba(5, 150, 105, 0.14);
+  border-color: rgba(5, 150, 105, 0.3);
+  color: #047857;
+}
+
+[data-theme='dark'] .glacier-state-pill.is-unlocked {
+  color: #34d399;
+}
+
+/* Redeem Friend Referral Form */
+.referral-claim-form {
+  margin-top: 12px;
+}
+
+.referral-claim-row {
+  display: flex;
+  gap: 8px;
+}
+
+.referral-claim-input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.referral-claim-btn {
+  min-height: 42px;
+  padding: 0 16px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.referral-claim-feedback {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.referral-claim-feedback.is-success {
+  color: #047857;
+}
+
+.referral-claim-feedback.is-error {
+  color: #dc2626;
+}
+
+[data-theme='dark'] .referral-claim-feedback.is-success {
+  color: #34d399;
+}
+
+[data-theme='dark'] .referral-claim-feedback.is-error {
+  color: #f87171;
+}
+
+.referral-claimed-banner {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(5, 150, 105, 0.1);
+  border: 1px solid rgba(5, 150, 105, 0.28);
+  color: #047857;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+[data-theme='dark'] .referral-claimed-banner {
+  color: #34d399;
+}
+
+.referral-claimed-banner strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--text-primary);
+  margin-bottom: 2px;
+}
+
+/* Successful Referrals Ledger */
+.referral-empty-ledger {
+  margin-top: 12px;
+  padding: 18px 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+}
+
+.referral-ledger-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.referral-ledger-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.referral-ledger-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.referral-ledger-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(2, 132, 199, 0.14);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.referral-ledger-main strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--text-primary);
+}
+
+.referral-ledger-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(5, 150, 105, 0.14);
+  color: #047857;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+[data-theme='dark'] .referral-ledger-pill {
+  color: #34d399;
+}
+
+@media (max-width: 520px) {
+  .glacier-tier-grid,
+  .referral-share-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .glacier-teaser-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .glacier-teaser-btn {
+    justify-content: center;
+  }
+}
+
 /* Reduced Motion Respect (taste-skill Section 6.B & emil-design-eng) */
 @media (prefers-reduced-motion: reduce) {
   html {

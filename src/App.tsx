@@ -124,6 +124,11 @@ import {
   evaluateMilestones,
   type MilestoneBadgeId,
 } from './utils/hydrationMilestones';
+import {
+  normalizeReferralCode,
+  readPendingReferralCode,
+  savePendingReferralCode,
+} from './utils/referrals';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -450,6 +455,9 @@ export default function App() {
   const [profileDrawerOpen, setProfileDrawerOpen] = useState<boolean>(false);
   const [profileInitialTab, setProfileInitialTab] =
     useState<ProfileTab>('overview');
+  const [pendingReferralCode, setPendingReferralCode] = useState<string | null>(
+    () => readPendingReferralCode()
+  );
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compareModalOpen, setCompareModalOpen] = useState<boolean>(false);
   const [conciergeOpen, setConciergeOpen] = useState<boolean>(false);
@@ -503,6 +511,7 @@ export default function App() {
     syncHydrationToCloud,
     saveOrderToCloud,
     updateOrderLifecycleInCloud,
+    recordReferralClickInCloud,
   } = useAuth();
   const cloudHydratedUidRef = useRef<string | null>(null);
   const scrollProgressRef = useRef<HTMLDivElement | null>(null);
@@ -1976,6 +1985,22 @@ export default function App() {
       return;
     }
 
+    const rawRefCode = params.get('ref');
+    if (rawRefCode) {
+      const normalizedRef = normalizeReferralCode(rawRefCode);
+      if (normalizedRef.length >= 4) {
+        savePendingReferralCode(normalizedRef);
+        setPendingReferralCode(normalizedRef);
+        if (!params.get('product') && params.get('ar') !== '1') {
+          setProfileInitialTab('referrals');
+          setProfileDrawerOpen(true);
+        }
+        showToast(
+          `Referral invite ${normalizedRef} captured! Redeem it in Refer & Earn for 15% off.`
+        );
+      }
+    }
+
     const sharedProductId = params.get('product');
     if (!sharedProductId) return;
     const matched = PRODUCTS.find((p) => p.id === sharedProductId);
@@ -1985,7 +2010,13 @@ export default function App() {
     setRecentlyViewedIds((prev) =>
       [matched.id, ...prev.filter((id) => id !== matched.id)].slice(0, 6)
     );
-  }, []);
+  }, [showToast]);
+
+  // Log a verified 'Link Clicked' activity event once a referred visitor signs in
+  useEffect(() => {
+    if (!user || !pendingReferralCode) return;
+    void recordReferralClickInCloud(pendingReferralCode);
+  }, [user, pendingReferralCode, recordReferralClickInCloud]);
 
   const handleToggleCompare = useCallback(
     (productId: string) => {
@@ -4376,6 +4407,8 @@ export default function App() {
         onReorderItems={handleReorderItems}
         onCancelOrder={handleCancelOrder}
         onRequestOrderReturn={handleRequestOrderReturn}
+        pendingReferralCode={pendingReferralCode}
+        onShowToast={showToast}
       />
 
       {/* Live Search Autocomplete Overlay */}
