@@ -40,6 +40,9 @@ import {
   type StudioFinishKey,
 } from './components/BottleStudio3D';
 import { CreativeStudioSection } from './components/CreativeStudioSection';
+import { BulkCustomizerSection } from './components/BulkCustomizerSection';
+import { NotificationsPopover } from './components/NotificationsPopover';
+import { AdminDashboardModal } from './components/AdminDashboardModal';
 import { AiConciergeDrawer } from './components/AiConciergeDrawer';
 import {
   AchievementUnlockedOverlay,
@@ -78,6 +81,7 @@ import {
   type CountryCode,
 } from './utils/currency';
 import {
+  Bell,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -88,6 +92,7 @@ import {
   Menu,
   Moon,
   PenTool,
+  ShieldCheck,
   Sun,
   Sunrise,
   Volume2,
@@ -335,6 +340,7 @@ export default function App() {
   const [captionBlur, setCaptionBlur] = useState<boolean>(false);
   const [hasSwipedShowcase, setHasSwipedShowcase] = useState<boolean>(false);
   const [isSwipingShowcase, setIsSwipingShowcase] = useState<boolean>(false);
+  const [showcaseHovered, setShowcaseHovered] = useState<boolean>(false);
   const [splitPct, setSplitPct] = useState<number>(50);
   const [splitAnimate, setSplitAnimate] = useState<boolean>(false);
 
@@ -503,9 +509,15 @@ export default function App() {
     undefined
   );
 
+  const [notificationsOpen, setNotificationsOpen] = useState<boolean>(false);
+  const [adminDashboardOpen, setAdminDashboardOpen] = useState<boolean>(false);
+  const notifWrapRef = useRef<HTMLDivElement | null>(null);
+
   const {
     user,
+    isAdmin,
     cloudOrders,
+    cloudAlerts,
     loadCloudUserBundle,
     syncProfileToCloud,
     syncHydrationToCloud,
@@ -513,6 +525,10 @@ export default function App() {
     updateOrderLifecycleInCloud,
     recordReferralClickInCloud,
   } = useAuth();
+  const unreadAlertsCount = useMemo(
+    () => cloudAlerts.filter((a) => !a.read).length,
+    [cloudAlerts]
+  );
   const cloudHydratedUidRef = useRef<string | null>(null);
   const scrollProgressRef = useRef<HTMLDivElement | null>(null);
   const heroSectionRef = useRef<HTMLElement | null>(null);
@@ -721,6 +737,66 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [themeMenuOpen]);
+
+  // Close notifications popover on outside pointerdown or Escape
+  useEffect(() => {
+    if (!notificationsOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        notifWrapRef.current &&
+        !notifWrapRef.current.contains(e.target as Node)
+      ) {
+        setNotificationsOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNotificationsOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [notificationsOpen]);
+
+  // Smart Daytime Hydration Reminders (in-app toast + optional Web Notification)
+  useEffect(() => {
+    if (!profile.reminderEnabled) return;
+    const intervalMin = profile.reminderIntervalMinutes ?? 90;
+    const startH = profile.reminderStartHour ?? 8;
+    const endH = profile.reminderEndHour ?? 20;
+    const ms = Math.max(15, intervalMin) * 60 * 1000;
+
+    const timer = window.setInterval(() => {
+      const hour = new Date().getHours();
+      if (hour < startH || hour >= endH) return;
+      if (hydration.consumedMl >= profile.dailyGoalMl) return;
+      const remaining = Math.max(0, profile.dailyGoalMl - hydration.consumedMl);
+      const msg = `Time for a sip! ${remaining.toLocaleString()} ml left toward your daily Waterholic goal.`;
+      setToastMessage(msg);
+      if (
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted'
+      ) {
+        try {
+          new Notification('Waterholic Hydration Reminder', { body: msg });
+        } catch {
+          // Ignore browser notification restrictions
+        }
+      }
+    }, ms);
+
+    return () => window.clearInterval(timer);
+  }, [
+    profile.reminderEnabled,
+    profile.reminderIntervalMinutes,
+    profile.reminderStartHour,
+    profile.reminderEndHour,
+    profile.dailyGoalMl,
+    hydration.consumedMl,
+  ]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -1306,54 +1382,76 @@ export default function App() {
     }, 3200);
   }, []);
 
-  const selectStage = (idx: number) => {
-    const clampedIdx = Math.max(0, Math.min(SHOWCASE_STAGES.length - 1, idx));
-    const prefersReduced = window.matchMedia(
-      '(prefers-reduced-motion: reduce)'
-    ).matches;
+  const selectStage = useCallback(
+    (idx: number, options?: { syncScroll?: boolean }) => {
+      const clampedIdx = Math.max(0, Math.min(SHOWCASE_STAGES.length - 1, idx));
+      const prefersReduced = window.matchMedia(
+        '(prefers-reduced-motion: reduce)'
+      ).matches;
 
-    const st = showcaseTriggerRef.current;
-    if (st && st.isActive) {
-      const stageProgress = [0, 1.15 / 3.5, 2.2 / 3.5, 3.35 / 3.5][clampedIdx];
-      const targetScroll = st.start + (st.end - st.start) * stageProgress;
-      window.scrollTo({
-        top: targetScroll,
-        behavior: prefersReduced ? 'auto' : 'smooth',
-      });
-    }
-
-    const stageChanged = clampedIdx !== stageIdxRef.current;
-    stageIdxRef.current = clampedIdx;
-
-    if (stageChanged) {
-      setCaptionBlur(true);
-      if (stageTimerRef.current !== null) {
-        window.clearTimeout(stageTimerRef.current);
-      }
-      stageTimerRef.current = window.setTimeout(() => {
-        stageTimerRef.current = null;
-        setActiveStage(clampedIdx);
-        setCaptionBlur(false);
-      }, 110);
-    } else {
-      setActiveStage(clampedIdx);
-    }
-
-    frameRefs.current.forEach((frame, i) => {
-      if (!frame) return;
-      const targetClip = i <= clampedIdx ? 'inset(0 0 0 0%)' : 'inset(0 0 0 100%)';
-      if (prefersReduced) {
-        gsap.set(frame, { clipPath: targetClip });
-      } else {
-        gsap.to(frame, {
-          clipPath: targetClip,
-          duration: 0.42,
-          ease: 'power3.out',
-          overwrite: 'auto',
+      const st = showcaseTriggerRef.current;
+      if (options?.syncScroll !== false && st && st.isActive) {
+        const stageProgress = [0, 1.15 / 3.5, 2.2 / 3.5, 3.35 / 3.5][clampedIdx];
+        const targetScroll = st.start + (st.end - st.start) * stageProgress;
+        window.scrollTo({
+          top: targetScroll,
+          behavior: prefersReduced ? 'auto' : 'smooth',
         });
       }
-    });
-  };
+
+      const stageChanged = clampedIdx !== stageIdxRef.current;
+      stageIdxRef.current = clampedIdx;
+
+      if (stageChanged) {
+        setCaptionBlur(true);
+        if (stageTimerRef.current !== null) {
+          window.clearTimeout(stageTimerRef.current);
+        }
+        stageTimerRef.current = window.setTimeout(() => {
+          stageTimerRef.current = null;
+          setActiveStage(clampedIdx);
+          setCaptionBlur(false);
+        }, 110);
+      } else {
+        setActiveStage(clampedIdx);
+      }
+
+      frameRefs.current.forEach((frame, i) => {
+        if (!frame) return;
+        const targetClip = i <= clampedIdx ? 'inset(0 0 0 0%)' : 'inset(0 0 0 100%)';
+        if (prefersReduced) {
+          gsap.set(frame, { clipPath: targetClip });
+        } else {
+          gsap.to(frame, {
+            clipPath: targetClip,
+            duration: 0.42,
+            ease: 'power3.out',
+            overwrite: 'auto',
+          });
+        }
+      });
+    },
+    []
+  );
+
+  // Auto-advance the 4-angle environmental showcase every 5s until user interacts, pausing on hover
+  useEffect(() => {
+    if (hasSwipedShowcase || showcaseHovered || isSwipingShowcase) return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      const nextIdx = (stageIdxRef.current + 1) % SHOWCASE_STAGES.length;
+      selectStage(nextIdx, { syncScroll: false });
+    }, 5000);
+
+    return () => window.clearInterval(timer);
+  }, [hasSwipedShowcase, showcaseHovered, isSwipingShowcase, selectStage]);
 
   const handleShowcaseTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length !== 1) return;
@@ -1571,7 +1669,10 @@ export default function App() {
       const engSlug = cleanEngraving
         ? `__eng_${cleanEngraving.toLowerCase()}`
         : '';
-      const key = `${payload.product.id}__${payload.finish.id}__${payload.sizeLabel}${engSlug}`;
+      const subSlug = payload.subscription
+        ? `__sub${payload.subscription.cadenceDays}`
+        : '';
+      const key = `${payload.product.id}__${payload.finish.id}__${payload.sizeLabel}${engSlug}${subSlug}`;
       setBag((prev) => {
         const idx = prev.findIndex((item) => item.key === key);
         if (idx >= 0) {
@@ -1596,13 +1697,16 @@ export default function App() {
             price: payload.unitPrice,
             qty: payload.qty,
             image: payload.product.image,
+            subscription: payload.subscription,
           },
         ];
       });
       showToast(
-        cleanEngraving
-          ? `Added ${payload.product.name} (${payload.sizeLabel} · "${cleanEngraving}") to bag`
-          : `Added ${payload.product.name} (${payload.sizeLabel}) to bag`
+        payload.subscription
+          ? `Added ${payload.product.name} (Subscribe & Save ${payload.subscription.discountPct}% · every ${payload.subscription.cadenceDays}d)`
+          : cleanEngraving
+            ? `Added ${payload.product.name} (${payload.sizeLabel} · "${cleanEngraving}") to bag`
+            : `Added ${payload.product.name} (${payload.sizeLabel}) to bag`
       );
     },
     [showToast]
@@ -2958,6 +3062,53 @@ export default function App() {
               )}
             </div>
 
+            {/* Notification Bell & Stock/Price-Drop Alerts Popover */}
+            <div className="notif-bell-wrap" ref={notifWrapRef}>
+              <button
+                type="button"
+                className={`icon-btn notif-bell-btn${notificationsOpen ? ' is-open' : ''}`}
+                id="notifications-trigger"
+                data-testid="notifications-bell-btn"
+                aria-label={`Notifications and alerts${unreadAlertsCount > 0 ? ` (${unreadAlertsCount} active)` : ''}`}
+                aria-expanded={notificationsOpen}
+                aria-haspopup="dialog"
+                title="Stock & Price-Drop Alerts"
+                onClick={() => setNotificationsOpen((prev) => !prev)}
+              >
+                <Bell size={18} strokeWidth={2} aria-hidden="true" />
+                {unreadAlertsCount > 0 && (
+                  <span className="notif-bell-badge tabular-nums">
+                    {unreadAlertsCount > 9 ? '9+' : unreadAlertsCount}
+                  </span>
+                )}
+              </button>
+
+              <NotificationsPopover
+                open={notificationsOpen}
+                reminderEnabled={profile.reminderEnabled}
+                reminderIntervalMinutes={profile.reminderIntervalMinutes}
+                onClose={() => setNotificationsOpen(false)}
+                onSelectProduct={(prod, finishId) =>
+                  handleOpenQuickView(prod, finishId)
+                }
+                onOpenReferrals={() => openProfileAt('referrals')}
+                onShowToast={showToast}
+              />
+            </div>
+
+            {isAdmin && (
+              <button
+                type="button"
+                className="admin-launch-pill-btn nav-admin-btn"
+                data-testid="nav-admin-dashboard-btn"
+                title="Open Waterholic Admin Launch Dashboard"
+                onClick={() => setAdminDashboardOpen(true)}
+              >
+                <ShieldCheck size={14} aria-hidden="true" />
+                <span>Admin</span>
+              </button>
+            )}
+
             <button
               type="button"
               className="profile-nav-btn"
@@ -3072,6 +3223,14 @@ export default function App() {
             onClick={() => setMobileMenuOpen(false)}
           >
             <span>AI Creative Lab</span>
+            <span aria-hidden="true">→</span>
+          </a>
+          <a
+            href="#bulk-customizer"
+            className="mobile-nav-link"
+            onClick={() => setMobileMenuOpen(false)}
+          >
+            <span>Corporate &amp; Team Bulk Orders</span>
             <span aria-hidden="true">→</span>
           </a>
           <a
@@ -3490,15 +3649,30 @@ export default function App() {
         {/* SECTION 2.8: Waterholic AI Creative Lab (Custom Images, Photo Edit, Text/Photo-to-Video Reels) */}
         <CreativeStudioSection onShowToast={showToast} />
 
+        {/* SECTION 2.9: Corporate, Team & Event Bulk Customizer */}
+        <BulkCustomizerSection
+          defaultContactName={profile.name}
+          defaultContactEmail={profile.email}
+          onShowToast={showToast}
+        />
+
         {/* SECTION 3: Pinned 4-Angle Environmental Showcase */}
         <section id="showcase" ref={showcaseRef} className="showcase-pin">
           <div
-            className={`showcase-viewport${isSwipingShowcase ? ' is-swiping' : ''}`}
+            className={`showcase-viewport${isSwipingShowcase ? ' is-swiping' : ''}${showcaseHovered ? ' is-paused' : ''}`}
             id="showcase-viewport"
             role="region"
             aria-roledescription="carousel"
             aria-label="4-angle environmental bottle showcase"
             tabIndex={0}
+            onMouseEnter={() => setShowcaseHovered(true)}
+            onMouseLeave={() => setShowcaseHovered(false)}
+            onFocus={() => setShowcaseHovered(true)}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setShowcaseHovered(false);
+              }
+            }}
             onTouchStart={handleShowcaseTouchStart}
             onTouchMove={handleShowcaseTouchMove}
             onTouchEnd={handleShowcaseTouchEnd}
@@ -3539,6 +3713,15 @@ export default function App() {
                   <span>
                     0{activeStage + 1} / 0{SHOWCASE_STAGES.length}
                   </span>
+                  {!hasSwipedShowcase && (
+                    <span
+                      className={`showcase-auto-pill${showcaseHovered ? ' is-paused' : ''}`}
+                      data-testid="showcase-auto-status"
+                    >
+                      <span className="showcase-auto-dot" aria-hidden="true" />
+                      {showcaseHovered ? 'Paused' : 'Auto · 5s'}
+                    </span>
+                  )}
                   {!hasSwipedShowcase && (
                     <span className="showcase-swipe-hint">
                       <span aria-hidden="true">·</span> Swipe to explore
@@ -4329,6 +4512,7 @@ export default function App() {
           setShareProductTarget({ productId: product.id, finishId })
         }
         onSubmitReview={handleSubmitReview}
+        onShowToast={showToast}
       />
 
       {/* Bottle Preview Share Studio launched directly from Product Details */}
@@ -4408,6 +4592,17 @@ export default function App() {
         onCancelOrder={handleCancelOrder}
         onRequestOrderReturn={handleRequestOrderReturn}
         pendingReferralCode={pendingReferralCode}
+        onShowToast={showToast}
+        onOpenAdminDashboard={() => {
+          setProfileDrawerOpen(false);
+          setAdminDashboardOpen(true);
+        }}
+      />
+
+      {/* Admin Launch Dashboard (RBAC-Restricted) */}
+      <AdminDashboardModal
+        open={adminDashboardOpen}
+        onClose={() => setAdminDashboardOpen(false)}
         onShowToast={showToast}
       />
 

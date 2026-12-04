@@ -57,6 +57,8 @@ service cloud.firestore {
           'ownerId', 'name', 'email', 'phone', 'university', 'country', 'preferredColor',
           'dailyGoalMl', 'memberSince', 'savedIds', 'studentDiscountActive',
           'studentEmail', 'savedPincode', 'savedForLater', 'referralCode', 'referredByCode',
+          'reminderEnabled', 'reminderIntervalMinutes', 'reminderStartHour', 'reminderEndHour',
+          'streakFreezesRemaining', 'streakFreezeActiveDate',
           'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
@@ -83,6 +85,12 @@ service cloud.firestore {
         ))
         && (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() <= 20 && data.referralCode.matches('^[A-Z0-9\\-]*$')))
         && (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 20 && data.referredByCode.matches('^[A-Z0-9\\-]*$')))
+        && (!('reminderEnabled' in data) || data.reminderEnabled is bool)
+        && (!('reminderIntervalMinutes' in data) || data.reminderIntervalMinutes in [60, 90, 120])
+        && (!('reminderStartHour' in data) || (data.reminderStartHour is number && data.reminderStartHour >= 6 && data.reminderStartHour <= 12))
+        && (!('reminderEndHour' in data) || (data.reminderEndHour is number && data.reminderEndHour >= 17 && data.reminderEndHour <= 23))
+        && (!('streakFreezesRemaining' in data) || (data.streakFreezesRemaining is number && data.streakFreezesRemaining >= 0 && data.streakFreezesRemaining <= 5))
+        && (!('streakFreezeActiveDate' in data) || (data.streakFreezeActiveDate is string && data.streakFreezeActiveDate.size() <= 20))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -341,6 +349,131 @@ service cloud.firestore {
         && (!('actorName' in data) || (data.actorName is string && data.actorName.size() <= 80))
         && (!('badgeName' in data) || (data.badgeName is string && data.badgeName.size() <= 80))
         && data.createdAt is timestamp;
+    }
+
+    function isValidSubscription(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'productId', 'productName', 'finishName', 'sizeLabel',
+          'cadenceDays', 'discountPct', 'unitPrice', 'status', 'nextDeliveryDate',
+          'skippedCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'productId', 'productName', 'finishName', 'sizeLabel', 'image',
+          'cadenceDays', 'discountPct', 'unitPrice', 'status', 'nextDeliveryDate',
+          'skippedCount', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 64
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && data.finishName is string && data.finishName.size() >= 1 && data.finishName.size() <= 60
+        && data.sizeLabel is string && data.sizeLabel.size() >= 1 && data.sizeLabel.size() <= 40
+        && (!('image' in data) || (data.image is string && data.image.size() <= 500))
+        && data.cadenceDays in [30, 60, 90]
+        && data.discountPct is number && data.discountPct >= 0 && data.discountPct <= 30
+        && data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 5000
+        && data.status in ['active', 'paused', 'cancelled']
+        && data.nextDeliveryDate is string && data.nextDeliveryDate.size() >= 4 && data.nextDeliveryDate.size() <= 40
+        && data.skippedCount is number && data.skippedCount >= 0 && data.skippedCount <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProductAlert(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'productId', 'productName', 'finishId', 'finishName',
+          'alertType', 'targetPrice', 'read', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'productId', 'productName', 'finishId', 'finishName', 'image',
+          'alertType', 'targetPrice', 'read', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 64
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && data.finishId is string && data.finishId.size() >= 1 && data.finishId.size() <= 40
+        && data.finishName is string && data.finishName.size() >= 1 && data.finishName.size() <= 60
+        && (!('image' in data) || (data.image is string && data.image.size() <= 500))
+        && data.alertType in ['restock', 'price_drop', 'limited_drop']
+        && data.targetPrice is number && data.targetPrice >= 0 && data.targetPrice <= 5000
+        && data.read is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReferralLeaderboard(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'displayName', 'referralCount', 'tierName', 'tierLevel', 'monthKey', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'displayName', 'referralCount', 'tierName', 'tierLevel', 'monthKey', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.referralCount is number && data.referralCount >= 0 && data.referralCount <= 10000
+        && data.tierName is string && data.tierName.size() >= 1 && data.tierName.size() <= 60
+        && data.tierLevel is number && data.tierLevel >= 0 && data.tierLevel <= 4
+        && data.monthKey is string && data.monthKey.size() >= 7 && data.monthKey.size() <= 12
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProductReview(data) {
+      return data.keys().hasAll([
+          'productId', 'authorId', 'authorName', 'rating', 'comment',
+          'verified', 'helpfulCount', 'upvotedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'productId', 'authorId', 'authorName', 'rating', 'comment',
+          'finishName', 'sizeLabel', 'verified', 'mediaDataUrl', 'mediaType',
+          'helpfulCount', 'upvotedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 64
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.rating in [1, 2, 3, 4, 5]
+        && data.comment is string && data.comment.size() >= 4 && data.comment.size() <= 1000
+        && (!('finishName' in data) || (data.finishName is string && data.finishName.size() <= 60))
+        && (!('sizeLabel' in data) || (data.sizeLabel is string && data.sizeLabel.size() <= 40))
+        && data.verified is bool
+        && (!('mediaDataUrl' in data) || (data.mediaDataUrl is string && data.mediaDataUrl.size() <= 380000))
+        && (!('mediaType' in data) || data.mediaType in ['photo', 'video_poster'])
+        && data.helpfulCount is number && data.helpfulCount >= 0 && data.helpfulCount <= 100000
+        && data.upvotedBy is list && data.upvotedBy.size() <= 500
+        && (data.upvotedBy.size() == 0 || data.upvotedBy[0] is string)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBulkQuote(data) {
+      return data.keys().hasAll([
+          'ownerId', 'organizationName', 'contactName', 'contactEmail', 'eventType',
+          'productId', 'productName', 'finishName', 'quantity', 'engravingText',
+          'unitPrice', 'discountPct', 'estimatedTotal', 'turnaroundLabel', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'organizationName', 'contactName', 'contactEmail', 'eventType',
+          'productId', 'productName', 'finishName', 'quantity', 'engravingText',
+          'unitPrice', 'discountPct', 'estimatedTotal', 'turnaroundLabel', 'notes', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.organizationName is string && data.organizationName.size() >= 2 && data.organizationName.size() <= 120
+        && data.contactName is string && data.contactName.size() >= 2 && data.contactName.size() <= 100
+        && data.contactEmail is string && data.contactEmail.size() >= 4 && data.contactEmail.size() <= 180
+        && data.eventType is string && data.eventType.size() >= 2 && data.eventType.size() <= 60
+        && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 64
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && data.finishName is string && data.finishName.size() >= 1 && data.finishName.size() <= 60
+        && data.quantity is number && data.quantity >= 20 && data.quantity <= 500
+        && data.engravingText is string && data.engravingText.size() <= 40
+        && data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 5000
+        && data.discountPct is number && data.discountPct >= 0 && data.discountPct <= 50
+        && data.estimatedTotal is number && data.estimatedTotal >= 0 && data.estimatedTotal <= 500000
+        && data.turnaroundLabel is string && data.turnaroundLabel.size() >= 2 && data.turnaroundLabel.size() <= 60
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 400))
+        && data.status in ['new', 'quoted', 'approved']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // Admins Collection (Server-Managed RBAC)
@@ -702,6 +835,100 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(eventId);
     }
 
+    // Monthly Glacier Elite Ambassador Leaderboard (Public Read, Verified Owner Write)
+    match /referralLeaderboard/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if true;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidReferralLeaderboard(incoming(), userId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidReferralLeaderboard(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().updatedAt == request.time
+        && (isVerifiedOwner(userId) || isAdmin());
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Customer Photo & Video Product Reviews (Public Read, Verified-User Write, Deduplicated Upvote)
+    match /productReviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isValidProductReview(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().helpfulCount == 0
+        && incoming().upvotedBy.size() == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isValidProductReview(incoming())
+        && incoming().productId == existing().productId
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount', 'upvotedBy', 'updatedAt'])
+            && !(request.auth.uid in existing().upvotedBy)
+            && request.auth.uid in incoming().upvotedBy
+            && incoming().upvotedBy.size() == existing().upvotedBy.size() + 1
+            && incoming().helpfulCount == existing().helpfulCount + 1
+          )
+        );
+
+      allow delete: if isValidId(reviewId) && (
+        (isVerifiedUser() && existing().authorId == request.auth.uid) ||
+        isAdmin()
+      );
+    }
+
+    // Corporate, Team & Event Bulk Customizer Quotes
+    match /bulkQuotes/{quoteId} {
+      allow get: if isSignedIn() && isValidId(quoteId) && (
+        resource.data.ownerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.ownerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(quoteId)
+        && isValidBulkQuote(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(quoteId)
+        && isValidBulkQuote(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(quoteId);
+    }
+
+    // Admin Collection-Group Access for Order Fulfillment Management
+    match /{path=**}/orders/{orderId} {
+      allow read: if isAdmin();
+      allow update: if isAdmin();
+    }
+
     // Private User Profiles & Subcollections
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -727,7 +954,11 @@ service cloud.firestore {
               'name', 'email', 'phone', 'university', 'country', 'preferredColor',
               'dailyGoalMl', 'savedIds', 'studentDiscountActive',
               'studentEmail', 'savedPincode', 'savedForLater',
-              'referralCode', 'referredByCode', 'updatedAt'
+              'referralCode', 'referredByCode',
+              'reminderEnabled', 'reminderIntervalMinutes',
+              'reminderStartHour', 'reminderEndHour',
+              'streakFreezesRemaining', 'streakFreezeActiveDate',
+              'updatedAt'
             ])
           )
         );
@@ -866,6 +1097,80 @@ service cloud.firestore {
         allow update: if false;
 
         allow delete: if isValidId(userId) && isValidId(messageId) && (isVerifiedOwner(userId) || isAdmin());
+      }
+
+      // Auto-Replenishment Subscriptions Subcollection
+      match /subscriptions/{subId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(subId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (
+          (isOwner(userId) && resource.data.ownerId == request.auth.uid) ||
+          isAdmin()
+        );
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(subId)
+          && isValidSubscription(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(subId)
+          && isValidSubscription(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().productId == existing().productId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              isVerifiedOwner(userId)
+              && hasParentUser(userId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'cadenceDays', 'status', 'nextDeliveryDate', 'skippedCount', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(userId) && isValidId(subId) && (isVerifiedOwner(userId) || isAdmin());
+      }
+
+      // Stock & Price-Drop Alerts Subcollection
+      match /alerts/{alertId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(alertId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (
+          (isOwner(userId) && resource.data.ownerId == request.auth.uid) ||
+          isAdmin()
+        );
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(alertId)
+          && isValidProductAlert(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(alertId)
+          && isValidProductAlert(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().productId == existing().productId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              isVerifiedOwner(userId)
+              && hasParentUser(userId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'alertType', 'targetPrice', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isValidId(userId) && isValidId(alertId) && (isVerifiedOwner(userId) || isAdmin());
       }
     }
   }

@@ -43,11 +43,13 @@ import type {
   OrderRecord,
   OrderReturnRequest,
   ProductAnswer,
+  ProductAlertRecord,
   ProductQaTopic,
   ProductQuestion,
   ReferralActivityEvent,
   ReferralActivityStatus,
   ReferralRecord,
+  ReplenishmentSubscription,
   UserProfile,
 } from '../types/profile';
 import { DEFAULT_COUNTRY_CODE, normalizeCountryCode } from '../utils/currency';
@@ -57,6 +59,12 @@ import {
   generateReferralCodeForUid,
   normalizeReferralCode,
 } from '../utils/referrals';
+import {
+  isAdminUser,
+  subscribeUserAlerts,
+  subscribeUserSubscriptions,
+  syncUserLeaderboardEntry,
+} from '../services/firestoreCommerceSuite';
 
 export interface StudioCreationRecord {
   id: string;
@@ -98,11 +106,14 @@ export type OrderLifecyclePatch =
 
 interface AuthContextValue {
   user: User | null;
+  isAdmin: boolean;
   authLoading: boolean;
   authError: string | null;
   cloudCreations: StudioCreationRecord[];
   cloudOrders: OrderRecord[];
   cloudChatHistory: PersistedChatMessage[];
+  cloudSubscriptions: ReplenishmentSubscription[];
+  cloudAlerts: ProductAlertRecord[];
   myReferralCode: string;
   cloudReferrals: ReferralRecord[];
   cloudReferralActivity: ReferralActivityEvent[];
@@ -303,6 +314,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [cloudCreations, setCloudCreations] = useState<StudioCreationRecord[]>([]);
   const [cloudOrders, setCloudOrders] = useState<OrderRecord[]>([]);
   const [cloudChatHistory, setCloudChatHistory] = useState<PersistedChatMessage[]>([]);
+  const [cloudSubscriptions, setCloudSubscriptions] = useState<
+    ReplenishmentSubscription[]
+  >([]);
+  const [cloudAlerts, setCloudAlerts] = useState<ProductAlertRecord[]>([]);
   const [myReferralCode, setMyReferralCode] = useState<string>('');
   const [cloudReferrals, setCloudReferrals] = useState<ReferralRecord[]>([]);
   const [cloudReferralActivity, setCloudReferralActivity] = useState<
@@ -310,6 +325,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   >([]);
   const [claimedReferralCode, setClaimedReferralCode] = useState<string | null>(null);
   const [claimedReferrerName, setClaimedReferrerName] = useState<string | null>(null);
+  const isAdmin = isAdminUser(user);
 
   const ensureParentUserDoc = useCallback(async (u: User) => {
     const userPath = `users/${u.uid}`;
@@ -356,6 +372,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setCloudCreations([]);
         setCloudOrders([]);
         setCloudChatHistory([]);
+        setCloudSubscriptions([]);
+        setCloudAlerts([]);
         setMyReferralCode('');
         setCloudReferrals([]);
         setCloudReferralActivity([]);
@@ -718,6 +736,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     );
 
+    const unsubSubs = subscribeUserSubscriptions(user.uid, setCloudSubscriptions);
+    const unsubAlerts = subscribeUserAlerts(user.uid, setCloudAlerts);
+
     return () => {
       cancelled = true;
       unsubCreations();
@@ -725,8 +746,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubChat();
       unsubReferrals();
       unsubReferralActivity();
+      unsubSubs();
+      unsubAlerts();
     };
   }, [user, ensureParentUserDoc]);
+
+  // Sync verified referral tier to public monthly Glacier Elite leaderboard
+  useEffect(() => {
+    if (!user || cloudReferrals.length === 0) return;
+    void syncUserLeaderboardEntry(user, cloudReferrals.length);
+  }, [user, cloudReferrals.length]);
 
   // Automatically record deterministic 'badge_unlocked' events when Glacier Elite tiers unlock
   useEffect(() => {
@@ -805,6 +834,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               signedIn: true,
               savedPincode:
                 typeof d.savedPincode === 'string' ? d.savedPincode : '',
+              reminderEnabled: Boolean(d.reminderEnabled),
+              reminderIntervalMinutes:
+                d.reminderIntervalMinutes === 60 || d.reminderIntervalMinutes === 120
+                  ? d.reminderIntervalMinutes
+                  : 90,
+              reminderStartHour:
+                typeof d.reminderStartHour === 'number' ? d.reminderStartHour : 9,
+              reminderEndHour:
+                typeof d.reminderEndHour === 'number' ? d.reminderEndHour : 20,
+              streakFreezesRemaining:
+                typeof d.streakFreezesRemaining === 'number'
+                  ? d.streakFreezesRemaining
+                  : 1,
+              streakFreezeActiveDate:
+                typeof d.streakFreezeActiveDate === 'string'
+                  ? d.streakFreezeActiveDate
+                  : '',
             },
             savedIds: Array.isArray(d.savedIds) ? d.savedIds.map(String) : [],
             savedForLater: parseSavedForLater(d.savedForLater),
@@ -1788,11 +1834,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
+        isAdmin,
         authLoading,
         authError,
         cloudCreations,
         cloudOrders,
         cloudChatHistory,
+        cloudSubscriptions,
+        cloudAlerts,
         myReferralCode,
         cloudReferrals,
         cloudReferralActivity,

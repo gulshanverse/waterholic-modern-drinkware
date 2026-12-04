@@ -26,10 +26,14 @@ import type {
   OrderRecord,
   PaymentMethodId,
   SavedAddress,
+  SubscriptionCadenceDays,
   UserProfile,
 } from '../types/profile';
 import { BottleColorImage } from './BottleColorImage';
+import { useAuth } from '../contexts/AuthContext';
 import { useCurrency } from '../contexts/CurrencyContext';
+import { evaluateGlacierEliteStatus } from '../utils/referrals';
+import { createSubscriptionInCloud } from '../services/firestoreCommerceSuite';
 import {
   buildUpiPaymentUri,
   detectCardBrand,
@@ -111,6 +115,10 @@ export interface BagLineItem {
   giftMessage?: string;
   specialInstructions?: string;
   allergyInfo?: string;
+  subscription?: {
+    cadenceDays: SubscriptionCadenceDays;
+    discountPct: number;
+  };
 }
 
 export const GIFT_WRAP_UNIT_FEE = 2;
@@ -219,6 +227,13 @@ export function BagDrawer({
   onOrderPlaced,
   onViewOrderInProfile,
 }: BagDrawerProps) {
+  const { user, cloudReferrals, claimedReferralCode } = useAuth();
+  const glacierStatus = useMemo(
+    () => evaluateGlacierEliteStatus(cloudReferrals.length),
+    [cloudReferrals.length]
+  );
+  const hasGlacierPerk =
+    glacierStatus.isGlacierElite || Boolean(claimedReferralCode);
   const { formatPrice, currency } = useCurrency();
   const [step, setStep] = useState<'bag' | 'delivery' | 'payment' | 'confirmed'>(
     initialStep
@@ -259,6 +274,7 @@ export function BagDrawer({
   // Promo, errors & submission
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromoCode, setAppliedPromoCode] = useState<string | null>(null);
+  const [glacierAutoApplied, setGlacierAutoApplied] = useState(false);
   const [promoError, setPromoError] = useState('');
   const [formError, setFormError] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -327,6 +343,23 @@ export function BagDrawer({
   const completePaymentTransition = useCallback(
     (newOrder: OrderRecord, etaLabel: string) => {
       const finalizeToSuccess = () => {
+        // Persist any Subscribe & Save items as active Firestore subscriptions
+        if (user) {
+          newOrder.items.forEach((line) => {
+            if (line.subscription) {
+              void createSubscriptionInCloud(user, {
+                productId: line.productId,
+                productName: line.name,
+                finishName: line.finishName,
+                sizeLabel: line.sizeLabel,
+                image: line.image,
+                cadenceDays: line.subscription.cadenceDays,
+                discountPct: line.subscription.discountPct,
+                unitPrice: line.price,
+              });
+            }
+          });
+        }
         setConfirmedOrder(newOrder);
         setConfirmedEta(etaLabel);
         onOrderPlaced(newOrder);
@@ -356,8 +389,17 @@ export function BagDrawer({
         finalizeToSuccess();
       }
     },
-    [formatPrice, onClearBag, onOrderPlaced]
+    [formatPrice, onClearBag, onOrderPlaced, user]
   );
+
+  // Instant Checkout Auto-Apply for Glacier Elite members & referred friends
+  useEffect(() => {
+    if (!open || items.length === 0 || !hasGlacierPerk) return;
+    if (!appliedPromoCode) {
+      setAppliedPromoCode('GLACIER15');
+      setGlacierAutoApplied(true);
+    }
+  }, [open, items.length, hasGlacierPerk, appliedPromoCode]);
 
   // Staggered GSAP entrance for the confirmed digital receipt once the success overlay settles
   useLayoutEffect(() => {
@@ -523,9 +565,11 @@ export function BagDrawer({
 
   const discountedSubtotal = Math.max(0, subtotal - discountAmount);
   const totalCount = items.reduce((sum, item) => sum + item.qty, 0);
+  const hasGlacierFreeShip = glacierStatus.currentTier.level >= 2;
   const qualifiesFreeStandard =
     discountedSubtotal >= FREE_SHIPPING_THRESHOLD ||
-    Boolean(activePromoObj?.freeShip);
+    Boolean(activePromoObj?.freeShip) ||
+    hasGlacierFreeShip;
   const standardFee =
     items.length === 0 || qualifiesFreeStandard ? 0 : STANDARD_SHIPPING_FEE;
   const shippingCost =
@@ -1885,6 +1929,22 @@ export function BagDrawer({
             </div>
           ) : (
             <div className="drawer-items" id="drawer-items">
+              {hasGlacierPerk && (glacierAutoApplied || appliedPromoCode === 'GLACIER15' || hasGlacierFreeShip) && (
+                <div className="bag-glacier-perk-banner" role="status">
+                  <Sparkles size={14} aria-hidden="true" />
+                  <span>
+                    <strong>
+                      {glacierStatus.isGlacierElite
+                        ? `${glacierStatus.currentTier.name}`
+                        : 'Glacier Referral Reward'}
+                    </strong>{' '}
+                    auto-applied:{' '}
+                    {appliedPromoCode === 'GLACIER15' ? '15% off (GLACIER15)' : ''}
+                    {appliedPromoCode === 'GLACIER15' && hasGlacierFreeShip ? ' + ' : ''}
+                    {hasGlacierFreeShip ? 'Free Express Shipping' : ''}
+                  </span>
+                </div>
+              )}
               {items.map((item) => {
                 const isGiftWrapped = Boolean(
                   item.gift?.giftWrap ?? item.giftWrapping
@@ -1926,7 +1986,14 @@ export function BagDrawer({
                       />
                       <div className="bag-item-info">
                         <div className="bag-item-top">
-                          <div className="bag-item-name">{item.name}</div>
+                          <div className="bag-item-name">
+                            {item.name}
+                            {item.subscription && (
+                              <span className="bag-sub-pill">
+                                Subscribe · Every {item.subscription.cadenceDays}d (-{item.subscription.discountPct}%)
+                              </span>
+                            )}
+                          </div>
                           <div className="bag-item-top-actions">
                             {onSaveForLater && (
                               <button

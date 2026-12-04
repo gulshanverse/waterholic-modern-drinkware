@@ -120,6 +120,10 @@ export interface AddToBagPayload {
   unitPrice: number;
   qty: number;
   engravingText?: string;
+  subscription?: {
+    cadenceDays: 30 | 60 | 90;
+    discountPct: number;
+  };
 }
 
 interface CatalogSectionProps {

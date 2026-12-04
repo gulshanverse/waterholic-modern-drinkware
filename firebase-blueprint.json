@@ -87,6 +87,31 @@
           "description": "Referral code redeemed by this member, if any.",
           "maxLength": 20
         },
+        "reminderEnabled": {
+          "type": "boolean",
+          "description": "Whether smart daytime hydration reminders are active."
+        },
+        "reminderIntervalMinutes": {
+          "type": "number",
+          "enum": [60, 90, 120]
+        },
+        "reminderStartHour": {
+          "type": "number",
+          "description": "Start hour (6-12) for daytime sip reminders."
+        },
+        "reminderEndHour": {
+          "type": "number",
+          "description": "End hour (17-23) for daytime sip reminders."
+        },
+        "streakFreezesRemaining": {
+          "type": "number",
+          "description": "Available Glacier Elite streak freezes (0-5)."
+        },
+        "streakFreezeActiveDate": {
+          "type": "string",
+          "description": "YYYY-MM-DD date protected by an active streak freeze.",
+          "maxLength": 20
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -829,6 +854,110 @@
         "createdAt"
       ]
     },
+    "SubscriptionDoc": {
+      "title": "Auto-Replenishment Subscription",
+      "description": "Recurring Subscribe & Save 15% replenishment plan for filters, gaskets, lids, or bottles.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "finishName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "sizeLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "image": { "type": "string", "maxLength": 500 },
+        "cadenceDays": { "type": "number", "enum": [30, 60, 90] },
+        "discountPct": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "paused", "cancelled"] },
+        "nextDeliveryDate": { "type": "string", "maxLength": 40 },
+        "skippedCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "productId", "productName", "finishName", "sizeLabel", "cadenceDays", "discountPct", "unitPrice", "status", "nextDeliveryDate", "skippedCount", "createdAt", "updatedAt"]
+    },
+    "ProductAlertDoc": {
+      "title": "Stock & Price-Drop Alert Subscription",
+      "description": "Member notification alert for restock, price drops, or limited-edition finish releases.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "finishId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "finishName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "image": { "type": "string", "maxLength": 500 },
+        "alertType": { "type": "string", "enum": ["restock", "price_drop", "limited_drop"] },
+        "targetPrice": { "type": "number" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "productId", "productName", "finishId", "finishName", "alertType", "targetPrice", "read", "createdAt", "updatedAt"]
+    },
+    "ReferralLeaderboardDoc": {
+      "title": "Monthly Glacier Elite Referral Leaderboard Entry",
+      "description": "Publicly readable ambassador rank entry keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "referralCount": { "type": "number" },
+        "tierName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "tierLevel": { "type": "number" },
+        "monthKey": { "type": "string", "minLength": 7, "maxLength": 12 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "referralCount", "tierName", "tierLevel", "monthKey", "updatedAt"]
+    },
+    "ProductReviewDoc": {
+      "title": "Customer Product Review with Media",
+      "description": "Publicly readable customer review supporting optional compressed photo/video preview, finish/size tags, verified buyer badge, and deduplicated helpful upvotes.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rating": { "type": "number", "enum": [1, 2, 3, 4, 5] },
+        "comment": { "type": "string", "minLength": 4, "maxLength": 1000 },
+        "finishName": { "type": "string", "maxLength": 60 },
+        "sizeLabel": { "type": "string", "maxLength": 40 },
+        "verified": { "type": "boolean" },
+        "mediaDataUrl": { "type": "string", "description": "Compressed review photo or video poster data URL (<= 380KB)." },
+        "mediaType": { "type": "string", "enum": ["photo", "video_poster"] },
+        "helpfulCount": { "type": "number" },
+        "upvotedBy": { "type": "array", "description": "Bounded voter UID list (max 500)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "authorId", "authorName", "rating", "comment", "verified", "helpfulCount", "upvotedBy", "createdAt", "updatedAt"]
+    },
+    "BulkQuoteDoc": {
+      "title": "Corporate & Event Bulk Customizer Quote",
+      "description": "Custom bulk order request (20-500 engraved bottles) with tiered discount calculation.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "contactName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "contactEmail": { "type": "string", "minLength": 4, "maxLength": 180 },
+        "eventType": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "finishName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "quantity": { "type": "number" },
+        "engravingText": { "type": "string", "maxLength": 40 },
+        "unitPrice": { "type": "number" },
+        "discountPct": { "type": "number" },
+        "estimatedTotal": { "type": "number" },
+        "turnaroundLabel": { "type": "string", "maxLength": 60 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["new", "quoted", "approved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "organizationName", "contactName", "contactEmail", "eventType", "productId", "productName", "finishName", "quantity", "engravingText", "unitPrice", "discountPct", "estimatedTotal", "turnaroundLabel", "status", "createdAt", "updatedAt"]
+    },
     "AdminDoc": {
       "title": "Admin Role Document",
       "description": "Server-managed admin membership lookup document.",
@@ -853,6 +982,14 @@
     "/users/{userId}/orders/{orderId}": {
       "schema": { "$ref": "#/entities/OrderDoc" },
       "description": "User order history subcollection."
+    },
+    "/users/{userId}/subscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/SubscriptionDoc" },
+      "description": "Auto-replenishment Subscribe & Save plans owned by a user."
+    },
+    "/users/{userId}/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/ProductAlertDoc" },
+      "description": "Stock and price-drop Notify Me alert subscriptions owned by a user."
     },
     "/users/{userId}/creations/{creationId}": {
       "schema": { "$ref": "#/entities/StudioCreationDoc" },
@@ -882,6 +1019,10 @@
       "schema": { "$ref": "#/entities/ProductAnswerDoc" },
       "description": "Community and official answers under a product question with deduplicated upvoting."
     },
+    "/productReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ProductReviewDoc" },
+      "description": "Publicly readable customer reviews with optional photo/video preview and deduplicated upvoting."
+    },
     "/purchasePatterns/{pairId}": {
       "schema": { "$ref": "#/entities/PurchasePatternDoc" },
       "description": "Publicly readable co-purchase counts tracking Frequently Bought Together patterns."
@@ -897,6 +1038,14 @@
     "/referralActivity/{eventId}": {
       "schema": { "$ref": "#/entities/ReferralActivityDoc" },
       "description": "Immutable referral activity feed events tracking Link Clicked, Pending Purchase, and Badge Unlocked statuses."
+    },
+    "/referralLeaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/ReferralLeaderboardDoc" },
+      "description": "Monthly Glacier Elite referral ambassador leaderboard."
+    },
+    "/bulkQuotes/{quoteId}": {
+      "schema": { "$ref": "#/entities/BulkQuoteDoc" },
+      "description": "Corporate, team, and event bulk customizer quote requests."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminDoc" },

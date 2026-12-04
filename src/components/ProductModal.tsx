@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
-  ChevronDown,
-  ChevronUp,
+  Bell,
+  Check,
   Heart,
+  RefreshCw,
   Share2,
   Star,
-  ThumbsUp,
   Zap,
 } from 'lucide-react';
 import { CATEGORY_MAP, PRODUCTS, type Product } from '../data/products';
-import type { HydrationLog, ProductReview } from '../types/profile';
+import type {
+  HydrationLog,
+  ProductAlertType,
+  ProductReview,
+  SubscriptionCadenceDays,
+} from '../types/profile';
 import type { AddToBagPayload } from './CatalogSection';
 import { BottleColorImage } from './BottleColorImage';
 import { ProductModalSkeleton } from './ShimmerSkeletons';
@@ -18,12 +23,15 @@ import { FastFlowEfficiencyChart } from './FastFlowEfficiencyChart';
 import { PinDeliveryEstimator } from './PinDeliveryEstimator';
 import { ProductCommerceBlocks } from './ProductCommerceBlocks';
 import { ProductQaSection } from './ProductQaSection';
+import { ProductRichReviewsPanel } from './ProductRichReviewsPanel';
 import {
   triggerAddToBagHaptic,
   triggerHeartBurstAnimation,
 } from '../utils/hapticFeedback';
 import { getRecommendedProducts } from '../utils/productRecommendations';
+import { useAuth } from '../contexts/AuthContext';
 import { useCurrency } from '../contexts/CurrencyContext';
+import { createProductAlertInCloud } from '../services/firestoreCommerceSuite';
 
 interface ProductModalProps {
   product: Product | null;
@@ -48,23 +56,13 @@ interface ProductModalProps {
     productId: string,
     review: Omit<ProductReview, 'id' | 'date'>
   ) => void;
+  onShowToast?: (message: string) => void;
 }
 
 interface RichProductReview extends ProductReview {
   finishUsed?: string;
   helpfulBase: number;
 }
-
-type RatingFilter = 'all' | 5 | 4 | 'low';
-
-const STAR_LABELS: Record<number, string> = {
-  0: 'Tap a star to rate',
-  1: '1 / 5 · Poor',
-  2: '2 / 5 · Fair',
-  3: '3 / 5 · Good',
-  4: '4 / 5 · Very Good',
-  5: '5 / 5 · Excellent',
-};
 
 function hashString(input: string): number {
   let h = 2166136261;
@@ -198,32 +196,6 @@ function buildProductReviews(product: Product): RichProductReview[] {
   }));
 }
 
-function ReviewStarDisplay({ rating, size = 14 }: { rating: number; size?: number }) {
-  const clamped = Math.max(0, Math.min(5, Math.round(rating)));
-  return (
-    <span
-      className="review-stars-visual"
-      aria-label={`${clamped} out of 5 stars`}
-    >
-      {[1, 2, 3, 4, 5].map((star) => {
-        const filled = star <= clamped;
-        return (
-          <Star
-            key={star}
-            size={size}
-            className={`review-star-icon${filled ? ' is-filled' : ''}`}
-            aria-hidden="true"
-          />
-        );
-      })}
-    </span>
-  );
-}
-
-const INITIAL_REVIEWS_VISIBLE = 3;
-const REVIEWS_PAGE_STEP = 4;
-const COMMENT_TRUNCATE_LEN = 145;
-
 export function ProductModal({
   product,
   initialFinishId,
@@ -244,34 +216,21 @@ export function ProductModal({
   onSelectProduct,
   onShareProduct,
   onSubmitReview,
+  onShowToast,
 }: ProductModalProps) {
+  const { user, cloudAlerts, signInWithGoogle } = useAuth();
   const { formatPrice } = useCurrency();
   const [finishIdx, setFinishIdx] = useState(0);
   const [sizeIdx, setSizeIdx] = useState(0);
   const [qty, setQty] = useState(1);
+  const [subscribeEnabled, setSubscribeEnabled] = useState(false);
+  const [subCadenceDays, setSubCadenceDays] =
+    useState<SubscriptionCadenceDays>(60);
+  const [alertSaving, setAlertSaving] = useState<ProductAlertType | null>(null);
   const [imgError, setImgError] = useState(false);
   const [detailHydrating, setDetailHydrating] = useState(false);
   const [modalJustAdded, setModalJustAdded] = useState(false);
 
-  // Review composer state: starts empty (0 stars) so clicking 1..5 fills empty -> golden
-  const [showReviewForm, setShowReviewForm] = useState(false);
-  const [reviewAuthor, setReviewAuthor] = useState(defaultAuthor);
-  const [reviewRating, setReviewRating] = useState<number>(0);
-  const [hoverRating, setHoverRating] = useState<number>(0);
-  const [ratingError, setRatingError] = useState(false);
-  const [reviewText, setReviewText] = useState('');
-
-  // Reviews browsing state (filter, read more reviews pagination, expandable long comments, helpful votes)
-  const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all');
-  const [visibleReviewCount, setVisibleReviewCount] = useState(
-    INITIAL_REVIEWS_VISIBLE
-  );
-  const [expandedReviewIds, setExpandedReviewIds] = useState<Set<string>>(
-    () => new Set()
-  );
-  const [helpfulVotedIds, setHelpfulVotedIds] = useState<Set<string>>(
-    () => new Set()
-  );
   // Community section tabs (Reviews vs Q&A)
   const [activeCommunityTab, setActiveCommunityTab] = useState<'reviews' | 'qa'>(
     'reviews'
@@ -288,17 +247,11 @@ export function ProductModal({
     const defaultSizeIdx = product.sizes.findIndex((s) => s.priceDelta === 0);
     setSizeIdx(defaultSizeIdx >= 0 ? defaultSizeIdx : 0);
     setQty(1);
+    setSubscribeEnabled(false);
+    setSubCadenceDays(60);
+    setAlertSaving(null);
     setImgError(false);
     setModalJustAdded(false);
-    setShowReviewForm(false);
-    setReviewAuthor(defaultAuthor);
-    setReviewRating(0);
-    setHoverRating(0);
-    setRatingError(false);
-    setReviewText('');
-    setRatingFilter('all');
-    setVisibleReviewCount(INITIAL_REVIEWS_VISIBLE);
-    setExpandedReviewIds(new Set());
     setActiveCommunityTab('reviews');
     setQaCount(3);
 
@@ -344,7 +297,7 @@ export function ProductModal({
       window.clearTimeout(minTimer);
       window.clearTimeout(maxTimer);
     };
-  }, [product, initialFinishId, defaultAuthor]);
+  }, [product, initialFinishId]);
 
   useEffect(() => {
     if (!product) return;
@@ -366,50 +319,89 @@ export function ProductModal({
     return getRecommendedProducts(product, PRODUCTS, selectedFinishId, 4);
   }, [product, selectedFinishId]);
 
-  const allReviews = useMemo<RichProductReview[]>(() => {
+  const seededReviews = useMemo<RichProductReview[]>(() => {
     if (!product) return [];
-    const customMapped: RichProductReview[] = customReviews.map((rev) => ({
-      ...rev,
-      helpfulBase: 0,
-    }));
-    return [...customMapped, ...buildProductReviews(product)];
-  }, [product, customReviews]);
-
-  const filteredReviews = useMemo(() => {
-    if (ratingFilter === 'all') return allReviews;
-    if (ratingFilter === 'low') {
-      return allReviews.filter((r) => r.rating <= 3);
-    }
-    return allReviews.filter((r) => r.rating === ratingFilter);
-  }, [allReviews, ratingFilter]);
+    return buildProductReviews(product);
+  }, [product]);
 
   if (!product) return null;
 
   const activeFinish = product.finishes[finishIdx] ?? product.finishes[0];
   const activeSize = product.sizes[sizeIdx] ?? product.sizes[0];
-  const unitPrice = product.price + (activeSize?.priceDelta ?? 0);
+  const baseUnitPrice = product.price + (activeSize?.priceDelta ?? 0);
+  const unitPrice = subscribeEnabled
+    ? Math.max(1, Math.round(baseUnitPrice * 0.85))
+    : baseUnitPrice;
   const lineTotal = unitPrice * qty;
   const catMeta = CATEGORY_MAP[product.category];
   const totalReviewCount = product.reviews + customReviews.length;
-  const activeStarPreview = hoverRating || reviewRating;
 
-  const visibleReviews = filteredReviews.slice(0, visibleReviewCount);
-  const remainingCount = Math.max(
-    0,
-    filteredReviews.length - visibleReviews.length
-  );
+  const hasAlertFor = (alertType: ProductAlertType) =>
+    cloudAlerts.some(
+      (a) =>
+        a.productId === product.id &&
+        a.finishId === activeFinish.id &&
+        a.alertType === alertType
+    );
+
+  const handleToggleAlert = async (alertType: ProductAlertType) => {
+    if (!user) {
+      try {
+        await signInWithGoogle();
+      } catch {
+        onShowToast?.('Sign in with Google to activate stock & price alerts.');
+      }
+      return;
+    }
+    if (hasAlertFor(alertType)) {
+      onShowToast?.(
+        `Already tracking ${alertType.replace('_', ' ')} for ${product.name} (${activeFinish.name}).`
+      );
+      return;
+    }
+    setAlertSaving(alertType);
+    try {
+      await createProductAlertInCloud(user, {
+        productId: product.id,
+        productName: product.name,
+        finishId: activeFinish.id,
+        finishName: activeFinish.name,
+        image: product.image,
+        alertType,
+        targetPrice: Math.max(1, Math.round(baseUnitPrice * 0.9)),
+      });
+      const label =
+        alertType === 'price_drop'
+          ? 'Price Drop'
+          : alertType === 'restock'
+            ? 'Restock'
+            : 'Limited Drop';
+      onShowToast?.(
+        `${label} alert active for ${product.name} (${activeFinish.name}) — check the bell icon.`
+      );
+    } catch {
+      onShowToast?.('Could not save alert right now. Please try again.');
+    } finally {
+      setAlertSaving(null);
+    }
+  };
+
+  const buildPayload = (): AddToBagPayload => ({
+    product,
+    finish: activeFinish,
+    sizeLabel: activeSize?.label ?? product.capacity,
+    unitPrice,
+    qty,
+    subscription: subscribeEnabled
+      ? { cadenceDays: subCadenceDays, discountPct: 15 }
+      : undefined,
+  });
 
   const handleAdd = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (modalJustAdded) return;
     triggerAddToBagHaptic(e.currentTarget);
     setModalJustAdded(true);
-    onAddToBag({
-      product,
-      finish: activeFinish,
-      sizeLabel: activeSize?.label ?? product.capacity,
-      unitPrice,
-      qty,
-    });
+    onAddToBag(buildPayload());
     window.setTimeout(() => {
       onClose();
     }, 320);
@@ -417,58 +409,13 @@ export function ProductModal({
 
   const handleBuyNowClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     triggerAddToBagHaptic(e.currentTarget);
-    const payload: AddToBagPayload = {
-      product,
-      finish: activeFinish,
-      sizeLabel: activeSize?.label ?? product.capacity,
-      unitPrice,
-      qty,
-    };
+    const payload = buildPayload();
     if (onBuyNow) {
       onBuyNow(payload);
     } else {
       onAddToBag(payload);
       onClose();
     }
-  };
-
-  const handlePostReview = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (reviewRating < 1) {
-      setRatingError(true);
-      return;
-    }
-    if (!reviewText.trim()) return;
-    onSubmitReview(product.id, {
-      author: reviewAuthor.trim() || 'Waterholic Member',
-      rating: reviewRating,
-      comment: reviewText.trim(),
-      verified: true,
-    });
-    setReviewText('');
-    setReviewRating(0);
-    setHoverRating(0);
-    setRatingError(false);
-    setRatingFilter('all');
-    setShowReviewForm(false);
-  };
-
-  const toggleExpandReview = (id: string) => {
-    setExpandedReviewIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const toggleHelpful = (id: string) => {
-    setHelpfulVotedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
   };
 
   return (
@@ -659,6 +606,53 @@ export function ProductModal({
               </div>
             </div>
 
+            {/* Subscribe & Save 15% Auto-Replenishment Selector */}
+            <div className="pdp-subscribe-box" data-testid="pdp-subscribe-box">
+              <div className="pdp-subscribe-options" role="radiogroup" aria-label="Purchase frequency">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!subscribeEnabled}
+                  className={`pdp-sub-choice${!subscribeEnabled ? ' is-active' : ''}`}
+                  onClick={() => setSubscribeEnabled(false)}
+                >
+                  <span>One-time purchase</span>
+                  <strong className="tabular-nums">{formatPrice(baseUnitPrice)}</strong>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={subscribeEnabled}
+                  className={`pdp-sub-choice${subscribeEnabled ? ' is-active' : ''}`}
+                  onClick={() => setSubscribeEnabled(true)}
+                >
+                  <span className="pdp-sub-label">
+                    <RefreshCw size={12} aria-hidden="true" />
+                    Subscribe &amp; Save 15%
+                  </span>
+                  <strong className="tabular-nums">
+                    {formatPrice(Math.max(1, Math.round(baseUnitPrice * 0.85)))}
+                  </strong>
+                </button>
+              </div>
+              {subscribeEnabled && (
+                <div className="pdp-sub-cadence">
+                  <span>Auto-deliver every:</span>
+                  {([30, 60, 90] as const).map((days) => (
+                    <button
+                      key={days}
+                      type="button"
+                      className={`sub-cadence-pill${subCadenceDays === days ? ' is-active' : ''}`}
+                      onClick={() => setSubCadenceDays(days)}
+                    >
+                      {days} days
+                    </button>
+                  ))}
+                  <span className="pdp-sub-note">Pause or skip anytime</span>
+                </div>
+              )}
+            </div>
+
             {/* Quantity + Save + Full-Clarity Primary Add to Bag & Express Buy Now */}
             <div className="modal-purchase-stack">
               <div className="modal-purchase-row">
@@ -718,6 +712,37 @@ export function ProductModal({
                   <span>Buy Now · Express Checkout ({formatPrice(lineTotal)})</span>
                 </button>
               )}
+
+              {/* Notify Me: Stock & Price-Drop Alerts */}
+              <div className="pdp-notify-strip" data-testid="pdp-notify-strip">
+                <span className="pdp-notify-label">
+                  <Bell size={13} aria-hidden="true" />
+                  Notify Me ({activeFinish.name}):
+                </span>
+                <div className="pdp-notify-pills">
+                  {(
+                    [
+                      { type: 'price_drop', label: 'Price Drop' },
+                      { type: 'restock', label: 'Restock' },
+                      { type: 'limited_drop', label: 'Limited Drops' },
+                    ] as const
+                  ).map((item) => {
+                    const active = hasAlertFor(item.type);
+                    return (
+                      <button
+                        key={item.type}
+                        type="button"
+                        disabled={alertSaving === item.type}
+                        className={`pdp-notify-pill${active ? ' is-active' : ''}`}
+                        onClick={() => void handleToggleAlert(item.type)}
+                      >
+                        {active && <Check size={11} aria-hidden="true" />}
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             {/* PIN Code Delivery & Local Hub Availability Estimator */}
@@ -787,253 +812,18 @@ export function ProductModal({
               </div>
             </div>
 
-            {/* Customer Reviews Tab Panel */}
+            {/* Customer Photo & Video Reviews Tab Panel */}
             {activeCommunityTab === 'reviews' && (
-            <div
-              id="pdp-panel-reviews"
-              role="tabpanel"
-              aria-labelledby="pdp-tab-reviews"
-              className="modal-reviews"
-            >
-              <div className="modal-reviews-head">
-                <div className="modal-reviews-title-group">
-                  <span className="config-label">
-                    Customer Reviews ({totalReviewCount.toLocaleString()})
-                  </span>
-                  <div className="modal-reviews-avg tabular-nums">
-                    <ReviewStarDisplay rating={product.rating} size={13} />
-                    <span>{product.rating.toFixed(1)} out of 5</span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="reset-filters-link"
-                  onClick={() => {
-                    setShowReviewForm((v) => !v);
-                    setRatingError(false);
-                  }}
-                >
-                  {showReviewForm ? 'Cancel' : 'Write a Review'}
-                </button>
-              </div>
-
-              {showReviewForm && (
-                <form className="review-form" onSubmit={handlePostReview}>
-                  <div className="star-picker-block">
-                    <span className="star-picker-label">Your Rating</span>
-                    <div
-                      className="star-picker-row"
-                      role="radiogroup"
-                      aria-label="Rate this product from 1 to 5 stars"
-                      onMouseLeave={() => setHoverRating(0)}
-                    >
-                      {[1, 2, 3, 4, 5].map((starValue) => {
-                        const isGolden = starValue <= activeStarPreview;
-                        const isSelected = starValue === reviewRating;
-                        return (
-                          <button
-                            key={starValue}
-                            type="button"
-                            role="radio"
-                            aria-checked={isSelected}
-                            aria-label={`${starValue} ${starValue === 1 ? 'star' : 'stars'}`}
-                            className={`star-picker-btn${isGolden ? ' is-golden' : ''}${isSelected ? ' is-selected' : ''}`}
-                            onMouseEnter={() => setHoverRating(starValue)}
-                            onFocus={() => setHoverRating(starValue)}
-                            onBlur={() => setHoverRating(0)}
-                            onClick={() => {
-                              setReviewRating(starValue);
-                              setRatingError(false);
-                            }}
-                          >
-                            <Star
-                              size={24}
-                              className="star-picker-svg"
-                              aria-hidden="true"
-                            />
-                          </button>
-                        );
-                      })}
-                      <span
-                        className={`star-picker-status tabular-nums${reviewRating > 0 ? ' is-rated' : ''}`}
-                      >
-                        {STAR_LABELS[activeStarPreview] ?? STAR_LABELS[0]}
-                      </span>
-                    </div>
-                    {ratingError && (
-                      <p className="star-picker-error" role="alert">
-                        Please click a star (1 to 5) before posting your review.
-                      </p>
-                    )}
-                  </div>
-
-                  <input
-                    type="text"
-                    required
-                    placeholder="Your name"
-                    aria-label="Reviewer name"
-                    value={reviewAuthor}
-                    onChange={(e) => setReviewAuthor(e.target.value)}
-                  />
-                  <textarea
-                    rows={3}
-                    required
-                    placeholder="Share how you use this Waterholic product..."
-                    aria-label="Review comment"
-                    value={reviewText}
-                    onChange={(e) => setReviewText(e.target.value)}
-                  />
-                  <button type="submit" className="btn btn-primary review-submit-btn">
-                    Post Review
-                  </button>
-                </form>
-              )}
-
-              {/* Star Filter Bar */}
-              <div
-                className="review-filter-bar"
-                role="tablist"
-                aria-label="Filter reviews by star rating"
-              >
-                {(
-                  [
-                    { key: 'all', label: `All (${allReviews.length})` },
-                    { key: 5, label: '5 ★' },
-                    { key: 4, label: '4 ★' },
-                    { key: 'low', label: '3 ★ & below' },
-                  ] as const
-                ).map((tab) => {
-                  const isActive = ratingFilter === tab.key;
-                  return (
-                    <button
-                      key={String(tab.key)}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      className={`review-filter-btn tabular-nums${isActive ? ' is-active' : ''}`}
-                      onClick={() => {
-                        setRatingFilter(tab.key);
-                        setVisibleReviewCount(INITIAL_REVIEWS_VISIBLE);
-                      }}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="review-list">
-                {visibleReviews.length === 0 ? (
-                  <div className="review-empty-state">
-                    No reviews in this star tier yet. Be the first to share your
-                    experience.
-                  </div>
-                ) : (
-                  visibleReviews.map((rev) => {
-                    const isLong = rev.comment.length > COMMENT_TRUNCATE_LEN;
-                    const isExpanded = expandedReviewIds.has(rev.id);
-                    const displayedComment =
-                      isLong && !isExpanded
-                        ? `${rev.comment.slice(0, COMMENT_TRUNCATE_LEN).trimEnd()}…`
-                        : rev.comment;
-                    const hasVoted = helpfulVotedIds.has(rev.id);
-                    const helpfulTotal = rev.helpfulBase + (hasVoted ? 1 : 0);
-
-                    return (
-                      <article key={rev.id} className="review-card">
-                        <div className="review-card-top">
-                          <div className="review-author-meta">
-                            <strong>{rev.author}</strong>
-                            {rev.verified && (
-                              <span className="review-verified-text">
-                                · Verified Buyer
-                              </span>
-                            )}
-                          </div>
-                          <div className="review-stars-meta tabular-nums">
-                            <ReviewStarDisplay rating={rev.rating} size={13} />
-                            <span className="review-date">{rev.date}</span>
-                          </div>
-                        </div>
-
-                        {rev.finishUsed && (
-                          <div className="review-finish-meta">
-                            Finish: {rev.finishUsed}
-                          </div>
-                        )}
-
-                        <p className="review-comment-text">
-                          {displayedComment}
-                          {isLong && (
-                            <button
-                              type="button"
-                              className="review-readmore-inline"
-                              onClick={() => toggleExpandReview(rev.id)}
-                            >
-                              {isExpanded ? 'Show less' : 'Read more'}
-                            </button>
-                          )}
-                        </p>
-
-                        <div className="review-card-footer">
-                          <button
-                            type="button"
-                            className={`review-helpful-btn tabular-nums${hasVoted ? ' is-active' : ''}`}
-                            aria-pressed={hasVoted}
-                            onClick={() => toggleHelpful(rev.id)}
-                          >
-                            <ThumbsUp size={13} aria-hidden="true" />
-                            <span>
-                              Helpful{helpfulTotal > 0 ? ` (${helpfulTotal})` : ''}
-                            </span>
-                          </button>
-                        </div>
-                      </article>
-                    );
-                  })
-                )}
-              </div>
-
-              {/* Read More / Show Fewer Reviews Controls */}
-              {filteredReviews.length > INITIAL_REVIEWS_VISIBLE && (
-                <div className="reviews-pagination-bar">
-                  <span className="reviews-showing-meta tabular-nums">
-                    Showing {visibleReviews.length} of {filteredReviews.length}{' '}
-                    featured reviews ({totalReviewCount.toLocaleString()} total)
-                  </span>
-                  <div className="reviews-pagination-actions">
-                    {remainingCount > 0 ? (
-                      <button
-                        type="button"
-                        className="btn btn-ghost reviews-more-btn"
-                        onClick={() =>
-                          setVisibleReviewCount((c) =>
-                            Math.min(filteredReviews.length, c + REVIEWS_PAGE_STEP)
-                          )
-                        }
-                      >
-                        <span>
-                          Read More Reviews (+
-                          {Math.min(REVIEWS_PAGE_STEP, remainingCount)})
-                        </span>
-                        <ChevronDown size={16} aria-hidden="true" />
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-ghost reviews-more-btn"
-                        onClick={() =>
-                          setVisibleReviewCount(INITIAL_REVIEWS_VISIBLE)
-                        }
-                      >
-                        <span>Show Fewer Reviews</span>
-                        <ChevronUp size={16} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
+              <ProductRichReviewsPanel
+                product={product}
+                activeFinishName={activeFinish.name}
+                activeSizeLabel={activeSize?.label ?? product.capacity}
+                defaultAuthor={defaultAuthor}
+                seededReviews={seededReviews}
+                customReviews={customReviews}
+                onSubmitLocalReview={onSubmitReview}
+                onShowToast={onShowToast}
+              />
             )}
 
             {/* Customer Q&A Tab Panel */}

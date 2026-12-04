@@ -31,7 +31,7 @@ import {
   normalizeCountryCode,
   type CountryCode,
 } from '../utils/currency';
-import { AlertTriangle, ArrowRight, ClipboardList, Cloud, Download, Gift, Globe, LogIn, LogOut, RotateCcw, Snowflake, Trash2, Truck } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ClipboardList, Cloud, Download, Gift, Globe, LogIn, LogOut, RotateCcw, ShieldCheck, Snowflake, Trash2, Truck } from 'lucide-react';
 import {
   triggerAddToBagHaptic,
   triggerHeartBurstAnimation,
@@ -52,11 +52,14 @@ import {
   type OrderLifecycleDialogMode,
 } from './OrderLifecycleDialog';
 import { ReferFriendPanel } from './ReferFriendPanel';
+import { SubscriptionsPanel } from './SubscriptionsPanel';
+import { HydrationRemindersCard } from './HydrationRemindersCard';
 import { evaluateGlacierEliteStatus } from '../utils/referrals';
 
 export type ProfileTab =
   | 'overview'
   | 'referrals'
+  | 'subscriptions'
   | 'orders'
   | 'reorder'
   | 'addresses'
@@ -102,6 +105,7 @@ interface ProfileDrawerProps {
   ) => Promise<void> | void;
   pendingReferralCode?: string | null;
   onShowToast?: (message: string) => void;
+  onOpenAdminDashboard?: () => void;
 }
 
 const ORDER_STEPS = ['Confirmed', 'Shipped', 'Out for Delivery', 'Delivered'];
@@ -133,15 +137,22 @@ export function ProfileDrawer({
   onRequestOrderReturn,
   pendingReferralCode,
   onShowToast,
+  onOpenAdminDashboard,
 }: ProfileDrawerProps) {
   const {
     user,
+    isAdmin,
     authLoading,
     authError,
     cloudReferrals,
+    cloudSubscriptions,
     signInWithGoogle,
     signOutUser,
   } = useAuth();
+  const activeSubscriptionsCount = useMemo(
+    () => cloudSubscriptions.filter((s) => s.status !== 'cancelled').length,
+    [cloudSubscriptions]
+  );
   const glacierStatus = useMemo(
     () => evaluateGlacierEliteStatus(cloudReferrals.length),
     [cloudReferrals.length]
@@ -424,39 +435,52 @@ export function ProfileDrawer({
             </div>
           </div>
 
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Close web profile"
-            onClick={onClose}
-          >
-            <svg
-              width="19"
-              height="19"
-              viewBox="0 0 256 256"
-              fill="none"
-              aria-hidden="true"
+          <div className="profile-header-right-actions">
+            {isAdmin && onOpenAdminDashboard && (
+              <button
+                type="button"
+                className="admin-launch-pill-btn"
+                data-testid="profile-admin-dashboard-btn"
+                onClick={onOpenAdminDashboard}
+              >
+                <ShieldCheck size={14} aria-hidden="true" />
+                <span>Admin</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Close web profile"
+              onClick={onClose}
             >
-              <line
-                x1="200"
-                y1="56"
-                x2="56"
-                y2="200"
-                stroke="currentColor"
-                strokeWidth="20"
-                strokeLinecap="round"
-              />
-              <line
-                x1="200"
-                y1="200"
-                x2="56"
-                y2="56"
-                stroke="currentColor"
-                strokeWidth="20"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
+              <svg
+                width="19"
+                height="19"
+                viewBox="0 0 256 256"
+                fill="none"
+                aria-hidden="true"
+              >
+                <line
+                  x1="200"
+                  y1="56"
+                  x2="56"
+                  y2="200"
+                  stroke="currentColor"
+                  strokeWidth="20"
+                  strokeLinecap="round"
+                />
+                <line
+                  x1="200"
+                  y1="200"
+                  x2="56"
+                  y2="56"
+                  stroke="currentColor"
+                  strokeWidth="20"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          </div>
         </div>
 
         {/* Profile Navigation Tabs */}
@@ -470,6 +494,13 @@ export function ProfileDrawer({
                   cloudReferrals.length > 0
                     ? `Refer (${cloudReferrals.length})`
                     : 'Refer & Earn',
+              },
+              {
+                id: 'subscriptions',
+                label:
+                  activeSubscriptionsCount > 0
+                    ? `Refills (${activeSubscriptionsCount})`
+                    : 'Refills',
               },
               { id: 'orders', label: `Orders (${orders.length})` },
               { id: 'reorder', label: 'Reorder History' },
@@ -756,6 +787,15 @@ export function ProfileDrawer({
                   </button>
                 </div>
               </div>
+
+              {/* Smart Hydration Reminders & Glacier Elite Streak Freeze */}
+              <HydrationRemindersCard
+                profile={profile}
+                todayDateKey={hydration.dateKey}
+                streakDays={milestoneStats.currentStreakDays}
+                onUpdateProfile={onUpdateProfile}
+                onShowToast={onShowToast}
+              />
 
               {/* Weekly Hydration Trends (Last 7 Days, Recharts) */}
               {open && (
@@ -1603,6 +1643,11 @@ export function ProfileDrawer({
               pendingReferralCode={pendingReferralCode}
               onShowToast={onShowToast}
             />
+          )}
+
+          {/* TAB 7: AUTO-REPLENISHMENT SUBSCRIPTIONS */}
+          {activeTab === 'subscriptions' && (
+            <SubscriptionsPanel onShowToast={onShowToast} />
           )}
         </div>
       </aside>

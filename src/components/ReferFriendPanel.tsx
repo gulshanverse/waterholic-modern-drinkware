@@ -16,6 +16,7 @@ import {
   ShoppingBag,
   Snowflake,
   Sparkles,
+  Trophy,
   Users,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -23,7 +24,9 @@ import type {
   GlacierEliteTierId,
   ReferralActivityEvent,
   ReferralActivityStatus,
+  ReferralLeaderboardEntry,
 } from '../types/profile';
+import { subscribeReferralLeaderboard } from '../services/firestoreCommerceSuite';
 import {
   buildReferralShareUrl,
   evaluateGlacierEliteStatus,
@@ -89,6 +92,37 @@ function TierCrestIcon({
   }
 }
 
+function AnimatedSuccessCheck({ size = 15 }: { size?: number }) {
+  return (
+    <span className="referral-copy-check-wrap" aria-hidden="true">
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        className="referral-copy-check-svg"
+      >
+        <circle
+          cx="12"
+          cy="12"
+          r="9.5"
+          stroke="currentColor"
+          strokeWidth="2"
+          className="referral-copy-check-ring"
+        />
+        <path
+          d="M7.8 12.3L10.7 15.2L16.5 9.2"
+          stroke="currentColor"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="referral-copy-check-path"
+        />
+      </svg>
+    </span>
+  );
+}
+
 export function ReferFriendPanel({
   pendingReferralCode,
   onShowToast,
@@ -117,6 +151,14 @@ export function ReferFriendPanel({
     ok: boolean;
     message: string;
   } | null>(null);
+  const [leaderboard, setLeaderboard] = useState<ReferralLeaderboardEntry[]>([]);
+
+  useEffect(() => {
+    const unsub = subscribeReferralLeaderboard((entries) => {
+      setLeaderboard(entries);
+    });
+    return () => unsub();
+  }, []);
 
   useEffect(() => {
     if (pendingReferralCode) {
@@ -326,7 +368,9 @@ export function ReferFriendPanel({
             </div>
             <button
               type="button"
-              className="btn-card-ghost glacier-copy-perk-btn"
+              className={`btn-card-ghost glacier-copy-perk-btn referral-copy-btn${
+                copiedTarget === 'perk' ? ' is-copied' : ''
+              }`}
               onClick={() =>
                 void handleCopy(
                   status.currentTier.rewardCode ?? '',
@@ -337,13 +381,13 @@ export function ReferFriendPanel({
             >
               {copiedTarget === 'perk' ? (
                 <>
-                  <Check size={13} aria-hidden="true" />
-                  Copied
+                  <AnimatedSuccessCheck size={14} />
+                  <span>Copied</span>
                 </>
               ) : (
                 <>
                   <Copy size={13} aria-hidden="true" />
-                  Copy Code
+                  <span>Copy Code</span>
                 </>
               )}
             </button>
@@ -377,7 +421,9 @@ export function ReferFriendPanel({
               </div>
               <button
                 type="button"
-                className="btn-card-secondary referral-inline-btn"
+                className={`btn-card-secondary referral-inline-btn referral-copy-btn${
+                  copiedTarget === 'code' ? ' is-copied' : ''
+                }`}
                 disabled={!myReferralCode}
                 onClick={() =>
                   void handleCopy(
@@ -389,13 +435,13 @@ export function ReferFriendPanel({
               >
                 {copiedTarget === 'code' ? (
                   <>
-                    <Check size={13} aria-hidden="true" />
-                    Copied
+                    <AnimatedSuccessCheck size={14} />
+                    <span>Copied</span>
                   </>
                 ) : (
                   <>
                     <Copy size={13} aria-hidden="true" />
-                    Copy Code
+                    <span>Copy Code</span>
                   </>
                 )}
               </button>
@@ -415,7 +461,9 @@ export function ReferFriendPanel({
             <div className="referral-share-actions">
               <button
                 type="button"
-                className="btn-card-primary"
+                className={`btn-card-primary referral-copy-link-btn referral-copy-btn${
+                  copiedTarget === 'link' ? ' is-copied' : ''
+                }`}
                 disabled={!shareUrl}
                 data-testid="copy-referral-link-btn"
                 onClick={() =>
@@ -428,13 +476,13 @@ export function ReferFriendPanel({
               >
                 {copiedTarget === 'link' ? (
                   <>
-                    <Check size={14} aria-hidden="true" />
-                    Link Copied
+                    <AnimatedSuccessCheck size={16} />
+                    <span className="referral-copy-success-label">Link Copied</span>
                   </>
                 ) : (
                   <>
                     <Copy size={14} aria-hidden="true" />
-                    Copy Link
+                    <span>Copy Link</span>
                   </>
                 )}
               </button>
@@ -768,6 +816,63 @@ export function ReferFriendPanel({
               </li>
             ))}
           </ul>
+        )}
+      </div>
+
+      {/* Monthly Glacier Elite Ambassador Leaderboard */}
+      <div
+        className="profile-card glacier-leaderboard-card"
+        data-testid="glacier-leaderboard-card"
+      >
+        <div className="profile-card-head">
+          <div>
+            <h3>Monthly Ambassador Leaderboard</h3>
+            <p className="profile-muted">
+              Top Glacier Elite community referrers — Tier 2+ automatically unlocks
+              free express shipping &amp; GLACIER15 in your bag.
+            </p>
+          </div>
+          <span className="glacier-tier-counter tabular-nums">
+            <Trophy size={13} aria-hidden="true" /> Top {Math.max(leaderboard.length, 3)}
+          </span>
+        </div>
+
+        {leaderboard.length === 0 ? (
+          <div className="referral-empty-ledger">
+            <Trophy size={18} aria-hidden="true" />
+            <p className="profile-muted">
+              Be the first Waterholic member on this month&apos;s Glacier Elite
+              leaderboard — share your link to claim #1!
+            </p>
+          </div>
+        ) : (
+          <ol className="glacier-leaderboard-list">
+            {leaderboard.slice(0, 8).map((entry, idx) => {
+              const rank = idx + 1;
+              const isMe = Boolean(user && entry.userId === user.uid);
+              return (
+                <li
+                  key={entry.userId}
+                  className={`glacier-leaderboard-row${isMe ? ' is-self' : ''}${
+                    rank <= 3 ? ` is-rank-${rank}` : ''
+                  }`}
+                >
+                  <span className="glacier-lb-rank tabular-nums">#{rank}</span>
+                  <div className="glacier-lb-identity">
+                    <strong>
+                      {entry.displayName}
+                      {isMe ? ' (You)' : ''}
+                    </strong>
+                    <span className="profile-muted">{entry.tierName}</span>
+                  </div>
+                  <span className="glacier-lb-count tabular-nums">
+                    {entry.referralCount}{' '}
+                    {entry.referralCount === 1 ? 'ref' : 'refs'}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
         )}
       </div>
     </div>

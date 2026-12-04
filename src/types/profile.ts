@@ -23,6 +23,12 @@ export interface UserProfile {
   savedPincode?: string;
   referralCode?: string;
   referredByCode?: string;
+  reminderEnabled?: boolean;
+  reminderIntervalMinutes?: 60 | 90 | 120;
+  reminderStartHour?: number;
+  reminderEndHour?: number;
+  streakFreezesRemaining?: number;
+  streakFreezeActiveDate?: string;
 }
 
 export type GlacierEliteTierId =
@@ -135,11 +141,91 @@ export interface OrderRecord {
 
 export interface ProductReview {
   id: string;
+  productId?: string;
+  authorId?: string;
   author: string;
   rating: number;
   date: string;
   comment: string;
   verified?: boolean;
+  finishName?: string;
+  sizeLabel?: string;
+  mediaDataUrl?: string;
+  mediaType?: 'photo' | 'video_poster';
+  helpfulCount?: number;
+  upvotedBy?: string[];
+  createdAtMs?: number;
+}
+
+export type SubscriptionCadenceDays = 30 | 60 | 90;
+export type SubscriptionStatus = 'active' | 'paused' | 'cancelled';
+
+export interface ReplenishmentSubscription {
+  id: string;
+  ownerId: string;
+  productId: string;
+  productName: string;
+  finishName: string;
+  sizeLabel: string;
+  image: string;
+  cadenceDays: SubscriptionCadenceDays;
+  discountPct: number;
+  unitPrice: number;
+  status: SubscriptionStatus;
+  nextDeliveryDate: string;
+  skippedCount: number;
+  createdAtMs: number;
+}
+
+export type ProductAlertType = 'restock' | 'price_drop' | 'limited_drop';
+
+export interface ProductAlertRecord {
+  id: string;
+  ownerId: string;
+  productId: string;
+  productName: string;
+  finishId: string;
+  finishName: string;
+  image: string;
+  alertType: ProductAlertType;
+  targetPrice: number;
+  read: boolean;
+  createdAt: string;
+  createdAtMs: number;
+}
+
+export interface ReferralLeaderboardEntry {
+  userId: string;
+  displayName: string;
+  referralCount: number;
+  tierName: string;
+  tierLevel: number;
+  monthKey: string;
+  updatedAtMs: number;
+}
+
+export type BulkQuoteStatus = 'new' | 'quoted' | 'approved';
+
+export interface BulkQuoteRecord {
+  id: string;
+  ownerId: string;
+  organizationName: string;
+  contactName: string;
+  contactEmail: string;
+  eventType: string;
+  productId: string;
+  productName: string;
+  finishName: string;
+  quantity: number;
+  engravingText: string;
+  unitPrice: number;
+  discountPct: number;
+  estimatedTotal: number;
+  turnaroundLabel: string;
+  notes: string;
+  status: BulkQuoteStatus;
+  createdAt: string;
+  createdAtMs: number;
 }
 
 export type ProductQaTopic = 'specs' | 'finishes' | 'care' | 'general';
