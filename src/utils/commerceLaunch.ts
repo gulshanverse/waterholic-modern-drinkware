@@ -384,18 +384,104 @@ const COMPLEMENTARY_CATEGORIES: Record<CategoryId, CategoryId[]> = {
   accessories: ['bottles', 'tumblers', 'mineral'],
 };
 
-export function getFrequentlyBoughtTogether(
+export interface FrequentlyBoughtTogetherCompanion {
+  product: Product;
+  roleLabel: string;
+  basePairCount: number;
+  cloudPairCount: number;
+  totalPairCount: number;
+  isLiveTrend: boolean;
+}
+
+function deterministicPairBaseline(anchorId: string, companionId: string): number {
+  const seed = `${anchorId}:${companionId}`;
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return 24 + (Math.abs(h) % 68);
+}
+
+function classifyAccessoryRole(item: Product): string {
+  const varietyL = item.variety.toLowerCase();
+  const nameL = item.name.toLowerCase();
+  if (varietyL.includes('lid') || nameL.includes('lid') || nameL.includes('cap')) {
+    return 'Spare Lid';
+  }
+  if (varietyL.includes('boot') || nameL.includes('boot') || nameL.includes('sleeve')) {
+    return 'Boot Guard';
+  }
+  if (
+    varietyL.includes('clean') ||
+    nameL.includes('brush') ||
+    nameL.includes('tablet') ||
+    nameL.includes('gasket')
+  ) {
+    return 'Cleaning Kit';
+  }
+  if (varietyL.includes('straw') || nameL.includes('straw')) {
+    return 'Straw Pack';
+  }
+  if (item.category === 'mineral') return 'Hydration Boost';
+  if (item.category === 'ice') return 'Chill Upgrade';
+  return 'Popular Pairing';
+}
+
+export function getFrequentlyBoughtTogetherDetailed(
   product: Product,
   allProducts: Product[],
-  maxPairings = 2
-): Product[] {
+  maxPairings = 3,
+  cloudCounts: Record<string, number> = {}
+): FrequentlyBoughtTogetherCompanion[] {
+  const usedIds = new Set<string>([product.id]);
+  const picked: Product[] = [];
+
+  // 1. Prioritize live Firestore co-purchased companions first (if any exist in catalog)
+  const cloudRanked = Object.entries(cloudCounts)
+    .filter(([id, count]) => count > 0 && !usedIds.has(id))
+    .sort((a, b) => b[1] - a[1]);
+
+  for (const [companionId] of cloudRanked) {
+    if (picked.length >= maxPairings) break;
+    const found = allProducts.find((p) => p.id === companionId);
+    if (found) {
+      picked.push(found);
+      usedIds.add(found.id);
+    }
+  }
+
+  // 2. For vessels (bottles, tumblers, carafes, packs, filters), surface Spare Lid + Boot Guard + Cleaning Kit
+  const accessorySlots: Array<(p: Product) => boolean> =
+    product.category === 'accessories'
+      ? [
+          (p) => p.category === 'bottles',
+          (p) => p.category === 'tumblers',
+          (p) => p.category === 'accessories' && p.variety === 'Cleaning Care',
+        ]
+      : [
+          (p) => p.category === 'accessories' && p.variety === 'Replacement Lids',
+          (p) => p.category === 'accessories' && p.variety === 'Protective Boots',
+          (p) => p.category === 'accessories' && p.variety === 'Cleaning Care',
+        ];
+
+  for (const matcher of accessorySlots) {
+    if (picked.length >= maxPairings) break;
+    const candidate = allProducts
+      .filter((p) => !usedIds.has(p.id) && matcher(p))
+      .sort((a, b) => b.rating - a.rating || b.reviews - a.reviews)[0];
+    if (candidate) {
+      picked.push(candidate);
+      usedIds.add(candidate.id);
+    }
+  }
+
+  // 3. Fill any remaining slots with complementary categories
   const preferredCats = COMPLEMENTARY_CATEGORIES[product.category] ?? [
     'accessories',
     'mineral',
+    'ice',
   ];
-  const picked: Product[] = [];
-  const usedIds = new Set<string>([product.id]);
-
   for (const cat of preferredCats) {
     if (picked.length >= maxPairings) break;
     const candidate = allProducts
@@ -407,17 +493,30 @@ export function getFrequentlyBoughtTogether(
     }
   }
 
-  if (picked.length < maxPairings) {
-    for (const p of allProducts) {
-      if (picked.length >= maxPairings) break;
-      if (!usedIds.has(p.id)) {
-        picked.push(p);
-        usedIds.add(p.id);
-      }
-    }
-  }
+  return picked.slice(0, maxPairings).map((item) => {
+    const cloudPairCount = Math.max(0, Number(cloudCounts[item.id]) || 0);
+    const basePairCount = deterministicPairBaseline(product.id, item.id);
+    return {
+      product: item,
+      roleLabel: classifyAccessoryRole(item),
+      basePairCount,
+      cloudPairCount,
+      totalPairCount: basePairCount + cloudPairCount,
+      isLiveTrend: cloudPairCount > 0,
+    };
+  });
+}
 
-  return picked;
+export function getFrequentlyBoughtTogether(
+  product: Product,
+  allProducts: Product[],
+  maxPairings = 3
+): Product[] {
+  return getFrequentlyBoughtTogetherDetailed(
+    product,
+    allProducts,
+    maxPairings
+  ).map((entry) => entry.product);
 }
 
 export function getCartCrossSellProducts(
@@ -467,16 +566,43 @@ export function getSeededProductQuestions(product: Product): ProductQuestion[] {
     product.highlightSpec.toLowerCase().includes('cold') ||
     product.highlightSpec.toLowerCase().includes('hot');
   const isFilter = product.category === 'filters';
+  const primaryFinish = product.finishes[0]?.name ?? 'Signature Finish';
+  const secondaryFinish = product.finishes[1]?.name ?? primaryFinish;
 
   return [
     {
       id: `seed-${product.id}-1`,
       productId: product.id,
       authorName: 'Rohan V.',
-      question: `Is the ${product.name} completely leak-proof when carried sideways in a backpack?`,
+      topic: 'specs',
+      question: `Is the ${product.name} (${product.capacity}) completely leak-proof when carried sideways in a backpack?`,
       answer:
         'Yes — every Waterholic vessel uses a precision dual-silicone compression seal tested for 360° leak protection in gym bags and laptop backpacks.',
       answeredBy: 'Waterholic Product Team',
+      answers: [
+        {
+          id: `seed-${product.id}-1-a1`,
+          questionId: `seed-${product.id}-1`,
+          authorName: 'Waterholic Product Team',
+          answerText:
+            'Yes — every Waterholic vessel uses a precision dual-silicone compression seal tested for 360° leak protection in gym bags and laptop backpacks.',
+          helpfulCount: 14,
+          isOfficial: true,
+          createdAt: 'Oct 2026',
+          seeded: true,
+        },
+        {
+          id: `seed-${product.id}-1-a2`,
+          questionId: `seed-${product.id}-1`,
+          authorName: 'Meera K. · Verified Owner',
+          answerText:
+            'Carried mine sideways next to a 14-inch laptop every day for 4 months — zero condensation and zero drips.',
+          helpfulCount: 8,
+          isOfficial: false,
+          createdAt: 'Nov 2026',
+          seeded: true,
+        },
+      ],
       helpfulCount: 19,
       createdAt: 'Oct 2026',
       seeded: true,
@@ -485,14 +611,26 @@ export function getSeededProductQuestions(product: Product): ProductQuestion[] {
       id: `seed-${product.id}-2`,
       productId: product.id,
       authorName: 'Ananya M.',
-      question: isFilter
-        ? 'How often should the filter cartridge be replaced and are replacements stocked?'
-        : `Is the ${product.material} body dishwasher safe and BPA-free?`,
-      answer: isFilter
-        ? 'Filter cartridges last up to 2 months or 150L of municipal tap water. Genuine Waterholic multi-packs are stocked year-round under Care & Accessories.'
-        : 'All Waterholic materials are 100% BPA, BPS, and phthalate-free. Lids are top-rack dishwasher safe; we recommend a quick warm hand-rinse for powder-coated finishes to preserve lustre.',
-      answeredBy: 'Waterholic Care Specialist',
-      helpfulCount: 14,
+      topic: 'finishes',
+      finishName: primaryFinish,
+      question: `Does the ${primaryFinish} or ${secondaryFinish} powder-coat finish scratch or peel with daily gym and desk use?`,
+      answer:
+        'Our micro-textured ceramic powder coat is kiln-cured for high abrasion resistance. It resists backpack scuffs and fingerprints; hand-rinsing keeps the satin sheen crisp for years.',
+      answeredBy: 'Waterholic Materials Studio',
+      answers: [
+        {
+          id: `seed-${product.id}-2-a1`,
+          questionId: `seed-${product.id}-2`,
+          authorName: 'Waterholic Materials Studio',
+          answerText:
+            'Our micro-textured ceramic powder coat is kiln-cured for high abrasion resistance. It resists backpack scuffs and fingerprints; hand-rinsing keeps the satin sheen crisp for years.',
+          helpfulCount: 11,
+          isOfficial: true,
+          createdAt: 'Oct 2026',
+          seeded: true,
+        },
+      ],
+      helpfulCount: 15,
       createdAt: 'Oct 2026',
       seeded: true,
     },
@@ -500,13 +638,34 @@ export function getSeededProductQuestions(product: Product): ProductQuestion[] {
       id: `seed-${product.id}-3`,
       productId: product.id,
       authorName: 'Kabir S.',
-      question: isInsulated
-        ? `Does ${product.highlightSpec} work with ice cubes and carbonated drinks?`
-        : 'What warranty and return window comes with this item?',
-      answer: isInsulated
-        ? 'Yes, the wide mouth fits standard and large sphere ice cubes easily, and the thermal liner prevents exterior condensation even in humid climates.'
-        : 'Every Waterholic purchase includes a 30-day doorstep return or free replacement window plus our 2-year seal and craftsmanship warranty.',
-      answeredBy: 'Waterholic Product Team',
+      topic: isFilter ? 'care' : 'specs',
+      question: isFilter
+        ? 'How often should the filter cartridge be replaced and are replacements stocked?'
+        : isInsulated
+          ? `Does ${product.highlightSpec} on the ${product.material} body work with large ice cubes and sparkling water?`
+          : `Is the ${product.material} body dishwasher safe and BPA-free?`,
+      answer: isFilter
+        ? 'Filter cartridges last up to 2 months or 150L of municipal tap water. Genuine Waterholic multi-packs are stocked year-round under Care & Accessories.'
+        : isInsulated
+          ? 'Yes, the wide mouth fits standard and large sphere ice cubes easily, and the thermal liner prevents exterior condensation even in humid climates.'
+          : 'All Waterholic materials are 100% BPA, BPS, and phthalate-free. Lids are top-rack dishwasher safe; we recommend a quick warm hand-rinse for coated exteriors.',
+      answeredBy: 'Waterholic Care Specialist',
+      answers: [
+        {
+          id: `seed-${product.id}-3-a1`,
+          questionId: `seed-${product.id}-3`,
+          authorName: 'Waterholic Care Specialist',
+          answerText: isFilter
+            ? 'Filter cartridges last up to 2 months or 150L of municipal tap water. Genuine Waterholic multi-packs are stocked year-round under Care & Accessories.'
+            : isInsulated
+              ? 'Yes, the wide mouth fits standard and large sphere ice cubes easily, and the thermal liner prevents exterior condensation even in humid climates.'
+              : 'All Waterholic materials are 100% BPA, BPS, and phthalate-free. Lids are top-rack dishwasher safe; we recommend a quick warm hand-rinse for coated exteriors.',
+          helpfulCount: 9,
+          isOfficial: true,
+          createdAt: 'Sep 2026',
+          seeded: true,
+        },
+      ],
       helpfulCount: 11,
       createdAt: 'Sep 2026',
       seeded: true,

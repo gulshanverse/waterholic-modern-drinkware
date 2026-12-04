@@ -272,6 +272,11 @@ export function ProductModal({
   const [helpfulVotedIds, setHelpfulVotedIds] = useState<Set<string>>(
     () => new Set()
   );
+  // Community section tabs (Reviews vs Q&A)
+  const [activeCommunityTab, setActiveCommunityTab] = useState<'reviews' | 'qa'>(
+    'reviews'
+  );
+  const [qaCount, setQaCount] = useState<number>(3);
   const modalRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -294,6 +299,8 @@ export function ProductModal({
     setRatingFilter('all');
     setVisibleReviewCount(INITIAL_REVIEWS_VISIBLE);
     setExpandedReviewIds(new Set());
+    setActiveCommunityTab('reviews');
+    setQaCount(3);
 
     // Pre-warm primary product image while displaying crisp shimmer skeleton
     setDetailHydrating(true);
@@ -742,8 +749,52 @@ export function ProductModal({
               }}
             />
 
-            {/* Customer Reviews + Interactive 5-Star Rating + Read More Reviews */}
-            <div className="modal-reviews">
+            {/* Reviews & Q&A Editorial Tab Bar */}
+            <div className="pdp-community-tabs-wrap">
+              <div
+                className="pdp-community-tablist"
+                role="tablist"
+                aria-label="Product reviews and questions"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  id="pdp-tab-reviews"
+                  aria-selected={activeCommunityTab === 'reviews'}
+                  aria-controls="pdp-panel-reviews"
+                  className={`pdp-community-tab${activeCommunityTab === 'reviews' ? ' is-active' : ''}`}
+                  onClick={() => setActiveCommunityTab('reviews')}
+                >
+                  <span>Reviews</span>
+                  <span className="pdp-community-tab-count tabular-nums">
+                    {totalReviewCount.toLocaleString()}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="pdp-tab-qa"
+                  aria-selected={activeCommunityTab === 'qa'}
+                  aria-controls="pdp-panel-qa"
+                  className={`pdp-community-tab${activeCommunityTab === 'qa' ? ' is-active' : ''}`}
+                  onClick={() => setActiveCommunityTab('qa')}
+                >
+                  <span>Q&amp;A</span>
+                  <span className="pdp-community-tab-count tabular-nums">
+                    {qaCount}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Customer Reviews Tab Panel */}
+            {activeCommunityTab === 'reviews' && (
+            <div
+              id="pdp-panel-reviews"
+              role="tabpanel"
+              aria-labelledby="pdp-tab-reviews"
+              className="modal-reviews"
+            >
               <div className="modal-reviews-head">
                 <div className="modal-reviews-title-group">
                   <span className="config-label">
@@ -983,9 +1034,23 @@ export function ProductModal({
                 </div>
               )}
             </div>
+            )}
 
-            {/* Customer Questions & Answers */}
-            <ProductQaSection product={product} defaultAuthor={defaultAuthor} />
+            {/* Customer Q&A Tab Panel */}
+            {activeCommunityTab === 'qa' && (
+              <div
+                id="pdp-panel-qa"
+                role="tabpanel"
+                aria-labelledby="pdp-tab-qa"
+              >
+                <ProductQaSection
+                  product={product}
+                  activeFinishName={activeFinish.name}
+                  defaultAuthor={defaultAuthor}
+                  onQuestionCountChange={setQaCount}
+                />
+              </div>
+            )}
           </div>
         </div>
         )}

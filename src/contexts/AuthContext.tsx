@@ -13,11 +13,13 @@ import {
   type User,
 } from 'firebase/auth';
 import {
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
   getDoc,
   getDocs,
+  increment,
   onSnapshot,
   orderBy,
   query,
@@ -40,6 +42,8 @@ import type {
   OrderLifecycleState,
   OrderRecord,
   OrderReturnRequest,
+  ProductAnswer,
+  ProductQaTopic,
   ProductQuestion,
   UserProfile,
 } from '../types/profile';
@@ -119,12 +123,32 @@ interface AuthContextValue {
   submitProductQuestionToCloud: (payload: {
     productId: string;
     question: string;
+    topic?: ProductQaTopic;
+    finishName?: string;
     authorName?: string;
   }) => Promise<ProductQuestion | null>;
   upvoteProductQuestionInCloud: (
     questionId: string,
     currentCount: number
   ) => Promise<boolean>;
+  subscribeProductAnswers: (
+    questionId: string,
+    onUpdate: (answers: ProductAnswer[]) => void
+  ) => () => void;
+  submitProductAnswerToCloud: (payload: {
+    questionId: string;
+    answerText: string;
+    authorName?: string;
+  }) => Promise<ProductAnswer | null>;
+  upvoteProductAnswerInCloud: (
+    questionId: string,
+    answerId: string
+  ) => Promise<boolean>;
+  subscribePurchasePatterns: (
+    anchorProductId: string,
+    onUpdate: (counts: Record<string, number>) => void
+  ) => () => void;
+  recordPurchasePatternsInCloud: (productIds: string[]) => Promise<boolean>;
   saveCreationToCloud: (creation: {
     kind: 'image' | 'edit' | 'reel';
     title: string;
@@ -736,6 +760,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           );
         }
         await setDoc(doc(db, 'users', user.uid, 'orders', safeId), docPayload);
+        // Feed multi-item checkout baskets into Frequently Bought Together co-purchase patterns
+        const uniqueOrderProductIds = Array.from(
+          new Set(order.items.map((it) => it.productId).filter(Boolean))
+        ).slice(0, 6);
+        if (uniqueOrderProductIds.length >= 2) {
+          const anchor = uniqueOrderProductIds[0].trim().slice(0, 64);
+          for (const companionRaw of uniqueOrderProductIds.slice(1, 4)) {
+            const companion = companionRaw.trim().slice(0, 64);
+            if (!anchor || !companion || anchor === companion) continue;
+            const pairId = sanitizeId(`${anchor}__${companion}`);
+            const pairRef = doc(db, 'purchasePatterns', pairId);
+            void (async () => {
+              try {
+                const snap = await getDoc(pairRef);
+                if (snap.exists()) {
+                  await updateDoc(pairRef, {
+                    coPurchaseCount: increment(1),
+                    lastPurchasedAt: serverTimestamp(),
+                    updatedAt: serverTimestamp(),
+                  });
+                } else {
+                  await setDoc(pairRef, {
+                    anchorProductId: anchor,
+                    companionProductId: companion,
+                    coPurchaseCount: 1,
+                    lastPurchasedAt: serverTimestamp(),
+                    updatedAt: serverTimestamp(),
+                  });
+                }
+              } catch {
+                // Non-blocking co-purchase telemetry
+              }
+            })();
+          }
+        }
       } catch (error) {
         handleFirestoreError(error, OperationType.CREATE, path);
       }
@@ -820,6 +879,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             .map((d) => {
               const data = d.data();
               const ms = data.createdAt?.toMillis?.() ?? Date.now();
+              const rawTopic = data.topic;
+              const topic: ProductQaTopic =
+                rawTopic === 'specs' ||
+                rawTopic === 'finishes' ||
+                rawTopic === 'care'
+                  ? rawTopic
+                  : 'general';
+              const upvotedBy = Array.isArray(data.upvotedBy)
+                ? data.upvotedBy.filter(
+                    (uid): uid is string => typeof uid === 'string'
+                  )
+                : [];
               return {
                 id: d.id,
                 productId: String(data.productId ?? safeProductId),
@@ -827,6 +898,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                   typeof data.authorId === 'string' ? data.authorId : undefined,
                 authorName: String(data.authorName ?? 'Waterholic Shopper'),
                 question: String(data.question ?? ''),
+                topic,
+                finishName:
+                  typeof data.finishName === 'string' && data.finishName.trim()
+                    ? data.finishName.trim()
+                    : undefined,
                 answer:
                   typeof data.answer === 'string' ? data.answer : undefined,
                 answeredBy:
@@ -834,6 +910,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     ? data.answeredBy
                     : undefined,
                 helpfulCount: Math.max(0, Number(data.helpfulCount) || 0),
+                upvotedBy,
                 createdAt: new Date(ms).toLocaleDateString('en-US', {
                   month: 'short',
                   day: 'numeric',
@@ -858,6 +935,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (payload: {
       productId: string;
       question: string;
+      topic?: ProductQaTopic;
+      finishName?: string;
       authorName?: string;
     }): Promise<ProductQuestion | null> => {
       if (!user) return null;
@@ -874,23 +953,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       )
         .trim()
         .slice(0, 80);
+      const safeTopic: ProductQaTopic =
+        payload.topic === 'specs' ||
+        payload.topic === 'finishes' ||
+        payload.topic === 'care'
+          ? payload.topic
+          : 'general';
+      const safeFinish = payload.finishName?.trim().slice(0, 60);
+      const docData: Record<string, unknown> = {
+        productId: safeProductId,
+        authorId: user.uid,
+        authorName,
+        question: cleanQuestion,
+        topic: safeTopic,
+        helpfulCount: 0,
+        upvotedBy: [],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (safeFinish) {
+        docData.finishName = safeFinish;
+      }
       try {
-        await setDoc(doc(db, 'productQuestions', qId), {
-          productId: safeProductId,
-          authorId: user.uid,
-          authorName,
-          question: cleanQuestion,
-          helpfulCount: 0,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        await setDoc(doc(db, 'productQuestions', qId), docData);
         return {
           id: qId,
           productId: safeProductId,
           authorId: user.uid,
           authorName,
           question: cleanQuestion,
+          topic: safeTopic,
+          finishName: safeFinish,
           helpfulCount: 0,
+          upvotedBy: [],
           createdAt: new Date().toLocaleDateString('en-US', {
             month: 'short',
             day: 'numeric',
@@ -914,18 +1009,250 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const upvoteProductQuestionInCloud = useCallback(
-    async (questionId: string, currentCount: number): Promise<boolean> => {
+    async (questionId: string, _currentCount: number): Promise<boolean> => {
       if (!user) return false;
       const safeId = sanitizeId(questionId);
       try {
         await updateDoc(doc(db, 'productQuestions', safeId), {
-          helpfulCount: Math.max(0, Math.floor(currentCount)) + 1,
+          helpfulCount: increment(1),
+          upvotedBy: arrayUnion(user.uid),
           updatedAt: serverTimestamp(),
         });
         return true;
       } catch {
         return false;
       }
+    },
+    [user]
+  );
+
+  const subscribeProductAnswers = useCallback(
+    (questionId: string, onUpdate: (answers: ProductAnswer[]) => void) => {
+      const safeQId = sanitizeId(questionId);
+      if (!safeQId) {
+        onUpdate([]);
+        return () => {};
+      }
+      const q = query(
+        collection(db, 'productQuestions', safeQId, 'answers'),
+        limit(20)
+      );
+      return onSnapshot(
+        q,
+        (snap) => {
+          const list: ProductAnswer[] = snap.docs
+            .map((d) => {
+              const data = d.data();
+              const ms = data.createdAt?.toMillis?.() ?? Date.now();
+              const upvotedBy = Array.isArray(data.upvotedBy)
+                ? data.upvotedBy.filter(
+                    (uid): uid is string => typeof uid === 'string'
+                  )
+                : [];
+              return {
+                id: d.id,
+                questionId: String(data.questionId ?? safeQId),
+                authorId:
+                  typeof data.authorId === 'string' ? data.authorId : undefined,
+                authorName: String(data.authorName ?? 'Waterholic Member'),
+                answerText: String(data.answerText ?? ''),
+                helpfulCount: Math.max(0, Number(data.helpfulCount) || 0),
+                upvotedBy,
+                isOfficial: Boolean(data.isOfficial),
+                createdAt: new Date(ms).toLocaleDateString('en-US', {
+                  month: 'short',
+                  day: 'numeric',
+                  year: 'numeric',
+                }),
+                _sortMs: ms,
+              };
+            })
+            .sort(
+              (a, b) =>
+                Number(Boolean(b.isOfficial)) - Number(Boolean(a.isOfficial)) ||
+                b.helpfulCount - a.helpfulCount ||
+                a._sortMs - b._sortMs
+            )
+            .map(({ _sortMs: _unused, ...rest }) => rest);
+          onUpdate(list);
+        },
+        () => {
+          // Keep Q&A answers resilient when offline
+        }
+      );
+    },
+    []
+  );
+
+  const submitProductAnswerToCloud = useCallback(
+    async (payload: {
+      questionId: string;
+      answerText: string;
+      authorName?: string;
+    }): Promise<ProductAnswer | null> => {
+      if (!user) return null;
+      const cleanAnswer = payload.answerText.trim().slice(0, 500);
+      if (cleanAnswer.length < 2) return null;
+      const safeQId = sanitizeId(payload.questionId);
+      const aId = sanitizeId(
+        `ans_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+      );
+      const authorName = (
+        payload.authorName ||
+        user.displayName ||
+        'Verified Owner'
+      )
+        .trim()
+        .slice(0, 80);
+      const isOfficial = user.email === 'gulshankumaritggv@gmail.com';
+      try {
+        await setDoc(doc(db, 'productQuestions', safeQId, 'answers', aId), {
+          questionId: safeQId,
+          authorId: user.uid,
+          authorName,
+          answerText: cleanAnswer,
+          helpfulCount: 0,
+          upvotedBy: [],
+          isOfficial,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return {
+          id: aId,
+          questionId: safeQId,
+          authorId: user.uid,
+          authorName,
+          answerText: cleanAnswer,
+          helpfulCount: 0,
+          upvotedBy: [],
+          isOfficial,
+          createdAt: new Date().toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          }),
+        };
+      } catch (error) {
+        try {
+          handleFirestoreError(
+            error,
+            OperationType.CREATE,
+            `productQuestions/${safeQId}/answers/${aId}`
+          );
+        } catch {
+          // Return null so caller falls back gracefully
+        }
+        return null;
+      }
+    },
+    [user]
+  );
+
+  const upvoteProductAnswerInCloud = useCallback(
+    async (questionId: string, answerId: string): Promise<boolean> => {
+      if (!user) return false;
+      const safeQId = sanitizeId(questionId);
+      const safeAId = sanitizeId(answerId);
+      try {
+        await updateDoc(doc(db, 'productQuestions', safeQId, 'answers', safeAId), {
+          helpfulCount: increment(1),
+          upvotedBy: arrayUnion(user.uid),
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [user]
+  );
+
+  const subscribePurchasePatterns = useCallback(
+    (
+      anchorProductId: string,
+      onUpdate: (counts: Record<string, number>) => void
+    ) => {
+      const safeAnchor = anchorProductId.trim().slice(0, 64);
+      if (!safeAnchor) {
+        onUpdate({});
+        return () => {};
+      }
+      const q = query(
+        collection(db, 'purchasePatterns'),
+        where('anchorProductId', '==', safeAnchor),
+        limit(12)
+      );
+      return onSnapshot(
+        q,
+        (snap) => {
+          const map: Record<string, number> = {};
+          for (const d of snap.docs) {
+            const data = d.data();
+            const companion =
+              typeof data.companionProductId === 'string'
+                ? data.companionProductId
+                : '';
+            const count = Math.max(0, Number(data.coPurchaseCount) || 0);
+            if (companion && count > 0) {
+              map[companion] = count;
+            }
+          }
+          onUpdate(map);
+        },
+        () => {
+          // Keep FBT UI resilient when offline
+        }
+      );
+    },
+    []
+  );
+
+  const recordPurchasePatternsInCloud = useCallback(
+    async (productIds: string[]): Promise<boolean> => {
+      if (!user) return false;
+      const uniqueIds = Array.from(
+        new Set(
+          productIds
+            .map((id) => id.trim().slice(0, 64))
+            .filter((id) => id.length > 0)
+        )
+      ).slice(0, 5);
+      if (uniqueIds.length < 2) return false;
+
+      const anchor = uniqueIds[0];
+      const companions = uniqueIds.slice(1);
+      let recordedAny = false;
+
+      await Promise.all(
+        companions.map(async (companion) => {
+          if (anchor === companion) return;
+          const pairId = sanitizeId(`${anchor}__${companion}`);
+          const ref = doc(db, 'purchasePatterns', pairId);
+          try {
+            const snap = await getDoc(ref);
+            if (snap.exists()) {
+              await updateDoc(ref, {
+                coPurchaseCount: increment(1),
+                lastPurchasedAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            } else {
+              await setDoc(ref, {
+                anchorProductId: anchor,
+                companionProductId: companion,
+                coPurchaseCount: 1,
+                lastPurchasedAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
+            recordedAny = true;
+          } catch {
+            // Keep bundle add-to-bag smooth even if offline
+          }
+        })
+      );
+
+      return recordedAny;
     },
     [user]
   );
@@ -1026,6 +1353,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         subscribeProductQuestions,
         submitProductQuestionToCloud,
         upvoteProductQuestionInCloud,
+        subscribeProductAnswers,
+        submitProductAnswerToCloud,
+        upvoteProductAnswerInCloud,
+        subscribePurchasePatterns,
+        recordPurchasePatternsInCloud,
         saveCreationToCloud,
         deleteCreationFromCloud,
         saveChatTurnToCloud,

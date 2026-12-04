@@ -23,7 +23,17 @@ import { evaluateMockDeliveryEstimate } from './server/deliveryEstimator.ts';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT) || 3000;
+function getCliArg(flag: string): string | undefined {
+  const idx = process.argv.indexOf(flag);
+  if (idx !== -1 && idx + 1 < process.argv.length) {
+    return process.argv[idx + 1];
+  }
+  const prefixed = process.argv.find((arg) => arg.startsWith(`${flag}=`));
+  return prefixed ? prefixed.slice(flag.length + 1) : undefined;
+}
+
+const PORT = Number(getCliArg('--port') ?? process.env.PORT) || 3000;
+const HOST = getCliArg('--host') ?? process.env.HOST ?? '0.0.0.0';
 const isProduction = process.env.NODE_ENV === 'production';
 
 async function startServer() {
@@ -446,7 +456,9 @@ async function startServer() {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
+        allowedHosts: true,
         hmr: false,
+        ws: false,
       },
       appType: 'spa',
     });
@@ -454,13 +466,13 @@ async function startServer() {
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.use((_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Waterholic full-stack server running on http://0.0.0.0:${PORT}`);
+  server.listen(PORT, HOST, () => {
+    console.log(`Waterholic full-stack server running on http://${HOST}:${PORT}`);
   });
 }
 

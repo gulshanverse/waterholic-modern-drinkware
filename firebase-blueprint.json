@@ -519,7 +519,7 @@
     },
     "ProductQuestionDoc": {
       "title": "Product Customer Q&A",
-      "description": "Publicly readable customer question and answer entry for a storefront product.",
+      "description": "Publicly readable customer question about bottle specs, finishes, or care for a storefront product.",
       "type": "object",
       "properties": {
         "productId": {
@@ -543,6 +543,14 @@
           "minLength": 5,
           "maxLength": 300
         },
+        "topic": {
+          "type": "string",
+          "enum": ["specs", "finishes", "care", "general"]
+        },
+        "finishName": {
+          "type": "string",
+          "maxLength": 60
+        },
         "answer": {
           "type": "string",
           "maxLength": 500
@@ -553,6 +561,10 @@
         },
         "helpfulCount": {
           "type": "number"
+        },
+        "upvotedBy": {
+          "type": "array",
+          "description": "Bounded list of voter UIDs to prevent duplicate upvotes (max 500)."
         },
         "createdAt": {
           "type": "string",
@@ -570,6 +582,100 @@
         "question",
         "helpfulCount",
         "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProductAnswerDoc": {
+      "title": "Product Q&A Community or Official Answer",
+      "description": "Publicly readable answer posted under a product question with per-user upvote deduplication.",
+      "type": "object",
+      "properties": {
+        "questionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "answerText": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 500
+        },
+        "helpfulCount": {
+          "type": "number"
+        },
+        "upvotedBy": {
+          "type": "array",
+          "description": "Bounded list of voter UIDs to prevent duplicate answer upvotes (max 500)."
+        },
+        "isOfficial": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "questionId",
+        "authorId",
+        "authorName",
+        "answerText",
+        "helpfulCount",
+        "upvotedBy",
+        "isOfficial",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PurchasePatternDoc": {
+      "title": "Frequently Bought Together Purchase Pattern",
+      "description": "Aggregated co-purchase counter pairing an anchor product with a complementary accessory or item.",
+      "type": "object",
+      "properties": {
+        "anchorProductId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "companionProductId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "coPurchaseCount": {
+          "type": "number",
+          "description": "Total verified co-purchase count for this product pair."
+        },
+        "lastPurchasedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "anchorProductId",
+        "companionProductId",
+        "coPurchaseCount",
+        "lastPurchasedAt",
         "updatedAt"
       ]
     },
@@ -620,7 +726,15 @@
     },
     "/productQuestions/{questionId}": {
       "schema": { "$ref": "#/entities/ProductQuestionDoc" },
-      "description": "Publicly readable product Q&A entries with verified-user creation and helpful voting."
+      "description": "Publicly readable product Q&A entries with verified-user creation and deduplicated helpful voting."
+    },
+    "/productQuestions/{questionId}/answers/{answerId}": {
+      "schema": { "$ref": "#/entities/ProductAnswerDoc" },
+      "description": "Community and official answers under a product question with deduplicated upvoting."
+    },
+    "/purchasePatterns/{pairId}": {
+      "schema": { "$ref": "#/entities/PurchasePatternDoc" },
+      "description": "Publicly readable co-purchase counts tracking Frequently Bought Together patterns."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminDoc" },

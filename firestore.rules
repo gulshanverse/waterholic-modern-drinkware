@@ -234,17 +234,60 @@ service cloud.firestore {
           'productId', 'authorId', 'authorName', 'question', 'helpfulCount', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'productId', 'authorId', 'authorName', 'question', 'answer', 'answeredBy',
-          'helpfulCount', 'createdAt', 'updatedAt'
+          'productId', 'authorId', 'authorName', 'question', 'topic', 'finishName',
+          'answer', 'answeredBy', 'helpfulCount', 'upvotedBy', 'createdAt', 'updatedAt'
         ])
         && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 64
         && data.authorId is string && isValidId(data.authorId)
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
         && data.question is string && data.question.size() >= 5 && data.question.size() <= 300
+        && (!('topic' in data) || data.topic in ['specs', 'finishes', 'care', 'general'])
+        && (!('finishName' in data) || (data.finishName is string && data.finishName.size() <= 60))
         && (!('answer' in data) || (data.answer is string && data.answer.size() <= 500))
         && (!('answeredBy' in data) || (data.answeredBy is string && data.answeredBy.size() <= 80))
         && data.helpfulCount is number && data.helpfulCount >= 0 && data.helpfulCount <= 100000
+        && (!('upvotedBy' in data) || (
+          data.upvotedBy is list
+          && data.upvotedBy.size() <= 500
+          && (data.upvotedBy.size() == 0 || data.upvotedBy[0] is string)
+        ))
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProductAnswer(data, questionId) {
+      return data.keys().hasAll([
+          'questionId', 'authorId', 'authorName', 'answerText',
+          'helpfulCount', 'upvotedBy', 'isOfficial', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'questionId', 'authorId', 'authorName', 'answerText',
+          'helpfulCount', 'upvotedBy', 'isOfficial', 'createdAt', 'updatedAt'
+        ])
+        && data.questionId is string && data.questionId == questionId && isValidId(data.questionId)
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.answerText is string && data.answerText.size() >= 2 && data.answerText.size() <= 500
+        && data.helpfulCount is number && data.helpfulCount >= 0 && data.helpfulCount <= 100000
+        && data.upvotedBy is list && data.upvotedBy.size() <= 500
+        && (data.upvotedBy.size() == 0 || data.upvotedBy[0] is string)
+        && data.isOfficial is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPurchasePattern(data) {
+      return data.keys().hasAll([
+          'anchorProductId', 'companionProductId', 'coPurchaseCount', 'lastPurchasedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'anchorProductId', 'companionProductId', 'coPurchaseCount', 'lastPurchasedAt', 'updatedAt'
+        ])
+        && data.anchorProductId is string && data.anchorProductId.size() >= 1 && data.anchorProductId.size() <= 64
+        && data.companionProductId is string && data.companionProductId.size() >= 1 && data.companionProductId.size() <= 64
+        && data.anchorProductId != data.companionProductId
+        && data.coPurchaseCount is number && data.coPurchaseCount >= 1 && data.coPurchaseCount <= 1000000
+        && data.lastPurchasedAt is timestamp
         && data.updatedAt is timestamp;
     }
 
@@ -254,7 +297,7 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
-    // Product Customer Q&A (Public Read, Verified-User Write & Helpful Voting)
+    // Product Customer Q&A (Public Read, Verified-User Write, Answers Subcollection & Deduplicated Upvoting)
     match /productQuestions/{questionId} {
       allow get: if isValidId(questionId);
       allow list: if true;
@@ -264,6 +307,7 @@ service cloud.firestore {
         && isValidProductQuestion(incoming())
         && incoming().authorId == request.auth.uid
         && incoming().helpfulCount == 0
+        && (!('upvotedBy' in incoming()) || incoming().upvotedBy.size() == 0)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -276,10 +320,17 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
-          // Any verified user can increment helpfulCount by +1
+          // Any verified user can upvote once with per-user deduplication
           (
-            incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount', 'upvotedBy', 'updatedAt'])
             && incoming().helpfulCount == existing().helpfulCount + 1
+            && request.auth.uid in incoming().upvotedBy
+            && (
+              !('upvotedBy' in existing())
+                ? incoming().upvotedBy.size() == 1
+                : (!(request.auth.uid in existing().upvotedBy)
+                   && incoming().upvotedBy.size() == existing().upvotedBy.size() + 1)
+            )
           ) ||
           // Author can edit their question text
           (
@@ -292,6 +343,84 @@ service cloud.firestore {
         (isVerifiedUser() && existing().authorId == request.auth.uid) ||
         isAdmin()
       );
+
+      match /answers/{answerId} {
+        allow get: if isValidId(questionId) && isValidId(answerId);
+        allow list: if isValidId(questionId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(questionId)
+          && isValidId(answerId)
+          && isValidProductAnswer(incoming(), questionId)
+          && incoming().authorId == request.auth.uid
+          && incoming().helpfulCount == 0
+          && incoming().upvotedBy.size() == 0
+          && incoming().isOfficial == isAdmin()
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/productQuestions/$(questionId));
+
+        allow update: if isVerifiedUser()
+          && isValidId(questionId)
+          && isValidId(answerId)
+          && isValidProductAnswer(incoming(), questionId)
+          && incoming().questionId == existing().questionId
+          && incoming().authorId == existing().authorId
+          && incoming().isOfficial == existing().isOfficial
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            // Any verified user can upvote an answer once
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount', 'upvotedBy', 'updatedAt'])
+              && !(request.auth.uid in existing().upvotedBy)
+              && request.auth.uid in incoming().upvotedBy
+              && incoming().upvotedBy.size() == existing().upvotedBy.size() + 1
+              && incoming().helpfulCount == existing().helpfulCount + 1
+            ) ||
+            // Answer author can edit their own answer text
+            (
+              existing().authorId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['answerText', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isValidId(questionId) && isValidId(answerId) && (
+          (isVerifiedUser() && existing().authorId == request.auth.uid) ||
+          isAdmin()
+        );
+      }
+    }
+
+    // Frequently Bought Together Purchase Patterns (Public Read, Verified-User +1 Tracking)
+    match /purchasePatterns/{pairId} {
+      allow get: if isValidId(pairId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(pairId)
+        && isValidPurchasePattern(incoming())
+        && incoming().coPurchaseCount == 1
+        && incoming().lastPurchasedAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(pairId)
+        && isValidPurchasePattern(incoming())
+        && incoming().anchorProductId == existing().anchorProductId
+        && incoming().companionProductId == existing().companionProductId
+        && incoming().lastPurchasedAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['coPurchaseCount', 'lastPurchasedAt', 'updatedAt'])
+            && incoming().coPurchaseCount == existing().coPurchaseCount + 1
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(pairId);
     }
 
     // Campus Hydration Challenges (Public Leaderboards & Private Dorm Groups)

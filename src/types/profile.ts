@@ -89,15 +89,34 @@ export interface ProductReview {
   verified?: boolean;
 }
 
+export type ProductQaTopic = 'specs' | 'finishes' | 'care' | 'general';
+
+export interface ProductAnswer {
+  id: string;
+  questionId: string;
+  authorId?: string;
+  authorName: string;
+  answerText: string;
+  helpfulCount: number;
+  upvotedBy?: string[];
+  isOfficial?: boolean;
+  createdAt: string;
+  seeded?: boolean;
+}
+
 export interface ProductQuestion {
   id: string;
   productId: string;
   authorId?: string;
   authorName: string;
   question: string;
+  topic?: ProductQaTopic;
+  finishName?: string;
   answer?: string;
   answeredBy?: string;
+  answers?: ProductAnswer[];
   helpfulCount: number;
+  upvotedBy?: string[];
   createdAt: string;
   seeded?: boolean;
 }
