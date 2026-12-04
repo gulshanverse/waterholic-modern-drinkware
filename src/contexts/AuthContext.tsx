@@ -44,12 +44,14 @@ import type {
   OrderReturnRequest,
   ProductAnswer,
   ProductAlertRecord,
+  ProductInventoryOverride,
   ProductQaTopic,
   ProductQuestion,
   ReferralActivityEvent,
   ReferralActivityStatus,
   ReferralRecord,
   ReplenishmentSubscription,
+  SavedAddress,
   UserProfile,
 } from '../types/profile';
 import { DEFAULT_COUNTRY_CODE, normalizeCountryCode } from '../utils/currency';
@@ -61,6 +63,7 @@ import {
 } from '../utils/referrals';
 import {
   isAdminUser,
+  subscribeProductInventory,
   subscribeUserAlerts,
   subscribeUserSubscriptions,
   syncUserLeaderboardEntry,
@@ -89,6 +92,7 @@ interface CloudProfilePayload {
   profile: Partial<UserProfile>;
   savedIds: string[];
   savedForLater: BagLineItem[];
+  savedAddresses: SavedAddress[];
   studentDiscountActive: boolean;
   studentEmail: string;
 }
@@ -109,6 +113,7 @@ interface AuthContextValue {
   isAdmin: boolean;
   authLoading: boolean;
   authError: string | null;
+  inventoryMap: Record<string, ProductInventoryOverride>;
   cloudCreations: StudioCreationRecord[];
   cloudOrders: OrderRecord[];
   cloudChatHistory: PersistedChatMessage[];
@@ -141,6 +146,7 @@ interface AuthContextValue {
     profile: UserProfile;
     savedIds: string[];
     savedForLater?: BagLineItem[];
+    savedAddresses?: SavedAddress[];
     studentDiscountActive: boolean;
     studentEmail: string;
   }) => Promise<void>;
@@ -282,6 +288,35 @@ function parseSavedForLater(raw: unknown): BagLineItem[] {
     .filter((item) => Boolean(item.productId));
 }
 
+function sanitizeSavedAddresses(addresses: SavedAddress[]): SavedAddress[] {
+  return addresses.slice(0, 15).map((addr, idx) => ({
+    id: String(addr.id || `addr-${idx + 1}`).slice(0, 48),
+    label: String(addr.label || 'Address').trim().slice(0, 40),
+    recipient: String(addr.recipient || '').trim().slice(0, 100),
+    street: String(addr.street || '').trim().slice(0, 160),
+    cityStateZip: String(addr.cityStateZip || '').trim().slice(0, 120),
+    isDefault: Boolean(addr.isDefault),
+  }));
+}
+
+function parseSavedAddresses(raw: unknown): SavedAddress[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 15)
+    .filter((item): item is Record<string, unknown> =>
+      Boolean(item && typeof item === 'object')
+    )
+    .map((item, idx) => ({
+      id: String(item.id ?? `addr-${idx + 1}`).slice(0, 48),
+      label: String(item.label ?? 'Address').slice(0, 40),
+      recipient: String(item.recipient ?? '').slice(0, 100),
+      street: String(item.street ?? '').slice(0, 160),
+      cityStateZip: String(item.cityStateZip ?? '').slice(0, 120),
+      isDefault: Boolean(item.isDefault),
+    }))
+    .filter((a) => Boolean(a.street || a.cityStateZip));
+}
+
 async function compressDataUrl(dataUrl: string, maxChars = 360000): Promise<string | undefined> {
   if (!dataUrl || !dataUrl.startsWith('data:image/')) return undefined;
   if (dataUrl.length <= maxChars) return dataUrl;
@@ -325,7 +360,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   >([]);
   const [claimedReferralCode, setClaimedReferralCode] = useState<string | null>(null);
   const [claimedReferrerName, setClaimedReferrerName] = useState<string | null>(null);
+  const [inventoryMap, setInventoryMap] = useState<
+    Record<string, ProductInventoryOverride>
+  >({});
   const isAdmin = isAdminUser(user);
+
+  // Public real-time listener for admin-managed product stock & sale overrides
+  useEffect(() => {
+    const unsubInventory = subscribeProductInventory((map) => {
+      setInventoryMap(map);
+    });
+    return () => unsubInventory();
+  }, []);
 
   const ensureParentUserDoc = useCallback(async (u: User) => {
     const userPath = `users/${u.uid}`;
@@ -854,6 +900,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             },
             savedIds: Array.isArray(d.savedIds) ? d.savedIds.map(String) : [],
             savedForLater: parseSavedForLater(d.savedForLater),
+            savedAddresses: parseSavedAddresses(d.savedAddresses),
             studentDiscountActive: Boolean(d.studentDiscountActive),
             studentEmail: String(d.studentEmail ?? ''),
           };
@@ -888,6 +935,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       profile: UserProfile;
       savedIds: string[];
       savedForLater?: BagLineItem[];
+      savedAddresses?: SavedAddress[];
       studentDiscountActive: boolean;
       studentEmail: string;
     }) => {
@@ -923,6 +971,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             30
           );
         }
+        if (payload.savedAddresses) {
+          updatePayload.savedAddresses = sanitizeSavedAddresses(
+            payload.savedAddresses
+          );
+        }
         if (snap.exists()) {
           await updateDoc(userRef, updatePayload);
         } else {
@@ -932,6 +985,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             memberSince: payload.profile.memberSince.slice(0, 40) || 'Nov 2026',
             savedForLater: payload.savedForLater
               ? sanitizeBagLineItems(payload.savedForLater, 30)
+              : [],
+            savedAddresses: payload.savedAddresses
+              ? sanitizeSavedAddresses(payload.savedAddresses)
               : [],
             createdAt: serverTimestamp(),
           });
@@ -1837,6 +1893,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAdmin,
         authLoading,
         authError,
+        inventoryMap,
         cloudCreations,
         cloudOrders,
         cloudChatHistory,

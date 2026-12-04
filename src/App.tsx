@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -29,20 +31,14 @@ import {
 } from './components/BagDrawer';
 import { CampusSection } from './components/CampusSection';
 import { ProfileDrawer, type ProfileTab } from './components/ProfileDrawer';
-import { ShareHydrationModal } from './components/ShareHydrationModal';
-import { CompareModal } from './components/CompareModal';
 import { SupportSection } from './components/SupportSection';
 import { BottleBrandMark } from './components/BottleBrandMark';
 import { SiteFooter } from './components/SiteFooter';
-import {
-  BottleStudio3D,
-  type StudioArPreviewConfig,
-  type StudioFinishKey,
+import type {
+  StudioArPreviewConfig,
+  StudioFinishKey,
 } from './components/BottleStudio3D';
-import { CreativeStudioSection } from './components/CreativeStudioSection';
-import { BulkCustomizerSection } from './components/BulkCustomizerSection';
 import { NotificationsPopover } from './components/NotificationsPopover';
-import { AdminDashboardModal } from './components/AdminDashboardModal';
 import { AiConciergeDrawer } from './components/AiConciergeDrawer';
 import {
   AchievementUnlockedOverlay,
@@ -53,8 +49,6 @@ import {
   CuratedRitualBundles,
   PressAndGuaranteeStrip,
 } from './components/LaunchExperienceSection';
-import { BottleFinderModal } from './components/BottleFinderModal';
-import { ARBottleScannerModal } from './components/ARBottleScannerModal';
 import { FastFlowPriceWave } from './components/FastFlowPriceWave';
 import { AmbientCursorGlow } from './components/AmbientCursorGlow';
 import { HydrationProgressRing } from './components/HydrationProgressRing';
@@ -63,6 +57,48 @@ import {
   MobileBottomNav,
   type MobileNavDestination,
 } from './components/MobileBottomNav';
+import { triggerTransactionalEmail } from './services/firestoreCommerceSuite';
+
+const BottleStudio3D = lazy(() =>
+  import('./components/BottleStudio3D').then((m) => ({
+    default: m.BottleStudio3D,
+  }))
+);
+const CreativeStudioSection = lazy(() =>
+  import('./components/CreativeStudioSection').then((m) => ({
+    default: m.CreativeStudioSection,
+  }))
+);
+const BulkCustomizerSection = lazy(() =>
+  import('./components/BulkCustomizerSection').then((m) => ({
+    default: m.BulkCustomizerSection,
+  }))
+);
+const AdminDashboardModal = lazy(() =>
+  import('./components/AdminDashboardModal').then((m) => ({
+    default: m.AdminDashboardModal,
+  }))
+);
+const ShareHydrationModal = lazy(() =>
+  import('./components/ShareHydrationModal').then((m) => ({
+    default: m.ShareHydrationModal,
+  }))
+);
+const CompareModal = lazy(() =>
+  import('./components/CompareModal').then((m) => ({
+    default: m.CompareModal,
+  }))
+);
+const BottleFinderModal = lazy(() =>
+  import('./components/BottleFinderModal').then((m) => ({
+    default: m.BottleFinderModal,
+  }))
+);
+const ARBottleScannerModal = lazy(() =>
+  import('./components/ARBottleScannerModal').then((m) => ({
+    default: m.ARBottleScannerModal,
+  }))
+);
 import {
   DAYPART_META,
   formatShortLocalTime,
@@ -160,68 +196,23 @@ function getTodayKey(): string {
 }
 
 const DEFAULT_PROFILE: UserProfile = {
-  name: 'Alex Mercer',
-  email: 'alex@state.edu',
-  phone: '(303) 555-0194',
-  university: 'State University',
+  name: 'Guest',
+  email: '',
+  phone: '',
+  university: '',
   preferredColor: 'Ocean Blue',
   country: DEFAULT_COUNTRY_CODE,
   dailyGoalMl: 2500,
-  memberSince: 'Nov 2026',
-  signedIn: true,
+  memberSince: new Date().toLocaleDateString('en-US', {
+    month: 'short',
+    year: 'numeric',
+  }),
+  signedIn: false,
 };
 
-const DEFAULT_ADDRESSES: SavedAddress[] = [
-  {
-    id: 'addr-dorm',
-    label: 'Dorm Room',
-    recipient: 'Alex Mercer',
-    street: '214 Baker Hall, Room 308',
-    cityStateZip: 'Boulder, CO 80309',
-    isDefault: true,
-  },
-  {
-    id: 'addr-home',
-    label: 'Home',
-    recipient: 'Alex Mercer',
-    street: '742 Alpine Ridge Rd',
-    cityStateZip: 'Denver, CO 80205',
-    isDefault: false,
-  },
-];
+const DEFAULT_ADDRESSES: SavedAddress[] = [];
 
-const DEFAULT_ORDERS: OrderRecord[] = [
-  {
-    orderNumber: 'WH-3104',
-    date: 'Nov 12, 2026',
-    customerName: 'Alex Mercer',
-    contact: 'alex@state.edu',
-    address: '214 Baker Hall, Room 308, Boulder, CO 80309',
-    paymentMethod: 'card',
-    items: [
-      {
-        key: `${PRODUCTS[0].id}__${PRODUCTS[0].finishes[0].id}__950 ml`,
-        productId: PRODUCTS[0].id,
-        name: PRODUCTS[0].name,
-        finishName: PRODUCTS[0].finishes[0].name,
-        finishId: PRODUCTS[0].finishes[0].id,
-        finishHex: PRODUCTS[0].finishes[0].hex,
-        finishIsTransparent: PRODUCTS[0].finishes[0].isTransparent,
-        finishFilter: PRODUCTS[0].finishes[0].filter,
-        sizeLabel: '950 ml',
-        price: PRODUCTS[0].price,
-        qty: 1,
-        image: PRODUCTS[0].image,
-      },
-    ],
-    subtotal: PRODUCTS[0].price,
-    discountAmount: Math.round(PRODUCTS[0].price * 0.15),
-    discountLabel: 'Student Discount (15% .edu)',
-    shippingCost: 0,
-    total: PRODUCTS[0].price - Math.round(PRODUCTS[0].price * 0.15),
-    statusStep: 4,
-  },
-];
+const DEFAULT_ORDERS: OrderRecord[] = [];
 
 type FinishId =
   | 'blue'
@@ -539,6 +530,7 @@ export default function App() {
   const tiltWrapRef = useRef<HTMLDivElement | null>(null);
   const shadowRef = useRef<HTMLDivElement | null>(null);
   const catalogHostRef = useRef<HTMLDivElement | null>(null);
+  const lazySectionsHostRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const showcaseRef = useRef<HTMLElement | null>(null);
   const showcaseFramesWrapRef = useRef<HTMLDivElement | null>(null);
@@ -1041,6 +1033,9 @@ export default function App() {
           if (profileDoc.savedForLater && profileDoc.savedForLater.length > 0) {
             setSavedForLater(profileDoc.savedForLater);
           }
+          if (profileDoc.savedAddresses && profileDoc.savedAddresses.length > 0) {
+            setAddresses(profileDoc.savedAddresses);
+          }
           if (profileDoc.studentDiscountActive) {
             setStudentDiscountActive(true);
             if (profileDoc.studentEmail) setStudentEmail(profileDoc.studentEmail);
@@ -1075,7 +1070,7 @@ export default function App() {
     });
   }, [user, cloudOrders]);
 
-  // Debounced cloud sync whenever profile, saved wishlist, savedForLater, or student discount updates
+  // Debounced cloud sync whenever profile, saved wishlist, savedForLater, savedAddresses, or student discount updates
   useEffect(() => {
     if (!user || cloudHydratedUidRef.current !== user.uid) return;
     const t = window.setTimeout(() => {
@@ -1083,6 +1078,7 @@ export default function App() {
         profile,
         savedIds: Array.from(savedIds),
         savedForLater,
+        savedAddresses: addresses,
         studentDiscountActive,
         studentEmail,
       }).catch(() => {});
@@ -1093,6 +1089,7 @@ export default function App() {
     profile,
     savedIds,
     savedForLater,
+    addresses,
     studentDiscountActive,
     studentEmail,
     syncProfileToCloud,
@@ -1136,10 +1133,11 @@ export default function App() {
     return () => window.removeEventListener('keydown', onSlashKey);
   }, []);
 
-  // Refresh ScrollTrigger whenever dynamic catalog height changes
+  // Refresh ScrollTrigger whenever dynamic catalog or lazy-loaded section heights change
   useEffect(() => {
-    const host = catalogHostRef.current;
-    if (!host || typeof ResizeObserver === 'undefined') return;
+    const catalogHost = catalogHostRef.current;
+    const lazyHost = lazySectionsHostRef.current;
+    if ((!catalogHost && !lazyHost) || typeof ResizeObserver === 'undefined') return;
     let rafId: number | null = null;
     const observer = new ResizeObserver(() => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
@@ -1148,7 +1146,8 @@ export default function App() {
         rafId = null;
       });
     });
-    observer.observe(host);
+    if (catalogHost) observer.observe(catalogHost);
+    if (lazyHost) observer.observe(lazyHost);
     return () => {
       observer.disconnect();
       if (rafId !== null) window.cancelAnimationFrame(rafId);
@@ -2339,8 +2338,21 @@ export default function App() {
       if (user) {
         void saveOrderToCloud(order).catch(() => {});
       }
+      if (order.contact && order.contact.includes('@')) {
+        void triggerTransactionalEmail({
+          template: 'order_confirmation',
+          to: order.contact,
+          recipientName: order.customerName,
+          referenceId: order.orderNumber,
+          summary: `${order.items.length} item(s) · Delivering to ${order.address}`,
+          amountLabel: formatCurrencyPrice(order.total, profile.country),
+          detailText: order.paymentSummary
+            ? `Paid via ${order.paymentSummary}`
+            : undefined,
+        });
+      }
     },
-    [user, saveOrderToCloud]
+    [user, saveOrderToCloud, profile.country]
   );
 
   const handleCancelOrder = useCallback(
@@ -2742,6 +2754,9 @@ export default function App() {
             </a>
             <a href="#campus" className="nav-link">
               Campus
+            </a>
+            <a href="#bulk-customizer" className="nav-link">
+              Bulk
             </a>
             <a href="#support" className="nav-link">
               Support
@@ -3559,105 +3574,121 @@ export default function App() {
           onShowToast={showToast}
         />
 
-        {/* SECTION 2.7: Interactive Three.js 3D Bottle Studio */}
-        <BottleStudio3D
-          theme={theme}
-          daypart={activeDaypart}
-          activeFinish={finish}
-          activeSize={size}
-          engravingEnabled={engravingEnabled}
-          engravingText={engravingText}
-          engravingFont={engravingFont}
-          engravingOrientation={engravingOrientation}
-          consumedMl={hydration.consumedMl}
-          dailyGoalMl={profile.dailyGoalMl}
-          autoOpenArMode={autoOpenArMode}
-          initialShowBoot={arInitialBoot}
-          onConsumeAutoOpenAr={() => setAutoOpenArMode(null)}
-          onOpenArScanner={() => {
-            setArPreviewTarget(null);
-            setArScannerOpen(true);
-          }}
-          onOpenArStudioPreview={(cfg: StudioArPreviewConfig) => {
-            const studioProduct =
-              PRODUCTS.find((p) => p.id === 'wh-002') ?? PRODUCTS[1] ?? PRODUCTS[0];
-            setArPreviewTarget({
-              product: studioProduct,
-              finishId: cfg.finish,
-              sizeLabel: cfg.sizeLabel,
-              engravingText: cfg.engravingText,
-              engravingFont: cfg.engravingFont,
-              engravingOrientation: cfg.engravingOrientation,
-              showBoot: cfg.showBoot,
-              bootHex: cfg.bootHex,
-              isStudioBuild: true,
-            });
-            setArScannerOpen(true);
-          }}
-          onSyncFinish={(nextFinish: StudioFinishKey) => selectFinish(nextFinish)}
-          onSyncSize={(nextSize, nextPrice) => selectSize(nextSize, nextPrice)}
-          onSyncEngraving={({ enabled, text }) => {
-            setEngravingEnabled(enabled);
-            setEngravingText(text);
-            triggerFastFlowPulse();
-          }}
-          onResetAllConfigs={handleResetBottleConfig}
-          onAddConfiguredToBag={(cfg) => {
-            const engSlug = cfg.engravingText
-              ? `__eng_${cfg.engravingText.toLowerCase()}`
-              : '';
-            const key = `studio3d__${cfg.finish}__${cfg.sizeLabel}${engSlug}`;
-            const isPink = cfg.finish === 'pink';
-            setBag((prev) => {
-              const idx = prev.findIndex((item) => item.key === key);
-              if (idx >= 0) {
-                const next = [...prev];
-                next[idx] = { ...next[idx], qty: next[idx].qty + 1 };
-                return next;
-              }
-              return [
-                ...prev,
-                {
-                  key,
-                  productId: isPink ? PRODUCTS[0].id : 'wh-002',
-                  name: isPink
-                    ? 'Waterholic 3D Custom Rose Quartz Flask'
-                    : 'Waterholic 3D Studio Flagship Flask',
-                  finishName: cfg.engravingText
-                    ? `${cfg.finishName} · Engraved "${cfg.engravingText}"`
-                    : cfg.finishName,
-                  finishId: cfg.finish,
-                  finishHex: cfg.finishHex,
-                  finishIsTransparent: cfg.isTransparent,
-                  sizeLabel: cfg.sizeLabel,
-                  price: cfg.price,
-                  qty: 1,
-                  image: isPink ? PRODUCTS[0].image : bottleStudioLogoImg,
-                },
-              ];
-            });
-            if (cfg.openDrawer !== false) {
-              setDrawerOpen(true);
-            }
-            showToast(
-              `Added 3D Studio ${cfg.finishName} (${cfg.sizeLabel}) to bag`
-            );
-          }}
-          onSnapshotSaved={showToast}
-        />
+        {/* Isolated host for lazy-loaded sections so Suspense swaps never collide with GSAP pin-spacer siblings */}
+        <div ref={lazySectionsHostRef} className="lazy-sections-host">
+          {/* SECTION 2.7: Interactive Three.js 3D Bottle Studio (Lazy-Loaded) */}
+          <div className="lazy-section-slot">
+            <Suspense fallback={<div className="section-lazy-placeholder" aria-hidden="true" />}>
+              <BottleStudio3D
+                theme={theme}
+                daypart={activeDaypart}
+                activeFinish={finish}
+                activeSize={size}
+                engravingEnabled={engravingEnabled}
+                engravingText={engravingText}
+                engravingFont={engravingFont}
+                engravingOrientation={engravingOrientation}
+                consumedMl={hydration.consumedMl}
+                dailyGoalMl={profile.dailyGoalMl}
+                autoOpenArMode={autoOpenArMode}
+                initialShowBoot={arInitialBoot}
+                onConsumeAutoOpenAr={() => setAutoOpenArMode(null)}
+                onOpenArScanner={() => {
+                  setArPreviewTarget(null);
+                  setArScannerOpen(true);
+                }}
+                onOpenArStudioPreview={(cfg: StudioArPreviewConfig) => {
+                  const studioProduct =
+                    PRODUCTS.find((p) => p.id === 'wh-002') ?? PRODUCTS[1] ?? PRODUCTS[0];
+                  setArPreviewTarget({
+                    product: studioProduct,
+                    finishId: cfg.finish,
+                    sizeLabel: cfg.sizeLabel,
+                    engravingText: cfg.engravingText,
+                    engravingFont: cfg.engravingFont,
+                    engravingOrientation: cfg.engravingOrientation,
+                    showBoot: cfg.showBoot,
+                    bootHex: cfg.bootHex,
+                    isStudioBuild: true,
+                  });
+                  setArScannerOpen(true);
+                }}
+                onSyncFinish={(nextFinish: StudioFinishKey) => selectFinish(nextFinish)}
+                onSyncSize={(nextSize, nextPrice) => selectSize(nextSize, nextPrice)}
+                onSyncEngraving={({ enabled, text }) => {
+                  setEngravingEnabled(enabled);
+                  setEngravingText(text);
+                  triggerFastFlowPulse();
+                }}
+                onResetAllConfigs={handleResetBottleConfig}
+                onAddConfiguredToBag={(cfg) => {
+                  const engSlug = cfg.engravingText
+                    ? `__eng_${cfg.engravingText.toLowerCase()}`
+                    : '';
+                  const key = `studio3d__${cfg.finish}__${cfg.sizeLabel}${engSlug}`;
+                  const isPink = cfg.finish === 'pink';
+                  setBag((prev) => {
+                    const idx = prev.findIndex((item) => item.key === key);
+                    if (idx >= 0) {
+                      const next = [...prev];
+                      next[idx] = { ...next[idx], qty: next[idx].qty + 1 };
+                      return next;
+                    }
+                    return [
+                      ...prev,
+                      {
+                        key,
+                        productId: isPink ? PRODUCTS[0].id : 'wh-002',
+                        name: isPink
+                          ? 'Waterholic 3D Custom Rose Quartz Flask'
+                          : 'Waterholic 3D Studio Flagship Flask',
+                        finishName: cfg.engravingText
+                          ? `${cfg.finishName} · Engraved "${cfg.engravingText}"`
+                          : cfg.finishName,
+                        finishId: cfg.finish,
+                        finishHex: cfg.finishHex,
+                        finishIsTransparent: cfg.isTransparent,
+                        sizeLabel: cfg.sizeLabel,
+                        price: cfg.price,
+                        qty: 1,
+                        image: isPink ? PRODUCTS[0].image : bottleStudioLogoImg,
+                      },
+                    ];
+                  });
+                  if (cfg.openDrawer !== false) {
+                    setDrawerOpen(true);
+                  }
+                  showToast(
+                    `Added 3D Studio ${cfg.finishName} (${cfg.sizeLabel}) to bag`
+                  );
+                }}
+                onSnapshotSaved={showToast}
+              />
+            </Suspense>
+          </div>
 
-        {/* SECTION 2.8: Waterholic AI Creative Lab (Custom Images, Photo Edit, Text/Photo-to-Video Reels) */}
-        <CreativeStudioSection onShowToast={showToast} />
+          {/* SECTION 2.8: Waterholic AI Creative Lab (Lazy-Loaded) */}
+          <div className="lazy-section-slot">
+            <Suspense fallback={<div className="section-lazy-placeholder" aria-hidden="true" />}>
+              <CreativeStudioSection onShowToast={showToast} />
+            </Suspense>
+          </div>
 
-        {/* SECTION 2.9: Corporate, Team & Event Bulk Customizer */}
-        <BulkCustomizerSection
-          defaultContactName={profile.name}
-          defaultContactEmail={profile.email}
-          onShowToast={showToast}
-        />
+          {/* SECTION 2.9: Corporate, Team & Event Bulk Customizer (Lazy-Loaded) */}
+          <div className="lazy-section-slot">
+            <Suspense fallback={<div className="section-lazy-placeholder" aria-hidden="true" />}>
+              <BulkCustomizerSection
+                defaultContactName={profile.name === 'Guest' ? '' : profile.name}
+                defaultContactEmail={profile.email}
+                onShowToast={showToast}
+              />
+            </Suspense>
+          </div>
+        </div>
 
-        {/* SECTION 3: Pinned 4-Angle Environmental Showcase */}
-        <section id="showcase" ref={showcaseRef} className="showcase-pin">
+        {/* SECTION 3: Pinned 4-Angle Environmental Showcase (isolated host for GSAP pin-spacer) */}
+        <div className="showcase-pin-host">
+          <section id="showcase" ref={showcaseRef} className="showcase-pin">
           <div
             className={`showcase-viewport${isSwipingShowcase ? ' is-swiping' : ''}${showcaseHovered ? ' is-paused' : ''}`}
             id="showcase-viewport"
@@ -3786,7 +3817,8 @@ export default function App() {
               </div>
             </div>
           </div>
-        </section>
+          </section>
+        </div>
 
         {/* SECTION 4: Interactive Thermal Comparison Slider */}
         <section id="thermal" className="thermal-section">
@@ -4516,28 +4548,32 @@ export default function App() {
       />
 
       {/* Bottle Preview Share Studio launched directly from Product Details */}
-      <ShareHydrationModal
-        open={Boolean(shareProductTarget)}
-        initialMode="product"
-        initialProductId={shareProductTarget?.productId ?? null}
-        initialFinishId={shareProductTarget?.finishId ?? null}
-        profile={profile}
-        hydration={hydration}
-        milestoneStats={milestoneStats}
-        savedProducts={PRODUCTS.filter((p) => savedIds.has(p.id))}
-        bottlesSaved={Math.max(
-          12,
-          Math.round(milestoneStats.totalMlAllTime / 500) + orders.length * 48
-        )}
-        memberTier={
-          orders.reduce((sum, o) => sum + o.total, 0) >= 250
-            ? 'Glacier Elite'
-            : orders.reduce((sum, o) => sum + o.total, 0) >= 90
-              ? 'Alpine Club'
-              : 'Hydration Member'
-        }
-        onClose={() => setShareProductTarget(null)}
-      />
+      {shareProductTarget && (
+        <Suspense fallback={null}>
+          <ShareHydrationModal
+            open={Boolean(shareProductTarget)}
+            initialMode="product"
+            initialProductId={shareProductTarget?.productId ?? null}
+            initialFinishId={shareProductTarget?.finishId ?? null}
+            profile={profile}
+            hydration={hydration}
+            milestoneStats={milestoneStats}
+            savedProducts={PRODUCTS.filter((p) => savedIds.has(p.id))}
+            bottlesSaved={Math.max(
+              12,
+              Math.round(milestoneStats.totalMlAllTime / 500) + orders.length * 48
+            )}
+            memberTier={
+              orders.reduce((sum, o) => sum + o.total, 0) >= 250
+                ? 'Glacier Elite'
+                : orders.reduce((sum, o) => sum + o.total, 0) >= 90
+                  ? 'Alpine Club'
+                  : 'Hydration Member'
+            }
+            onClose={() => setShareProductTarget(null)}
+          />
+        </Suspense>
+      )}
 
       {/* Slide-Over Multi-Product Order Bag, Promo Codes, Save for Later & Express Checkout Drawer */}
       <BagDrawer
@@ -4599,12 +4635,16 @@ export default function App() {
         }}
       />
 
-      {/* Admin Launch Dashboard (RBAC-Restricted) */}
-      <AdminDashboardModal
-        open={adminDashboardOpen}
-        onClose={() => setAdminDashboardOpen(false)}
-        onShowToast={showToast}
-      />
+      {/* Admin Launch Dashboard (RBAC-Restricted, Lazy-Loaded) */}
+      {adminDashboardOpen && (
+        <Suspense fallback={null}>
+          <AdminDashboardModal
+            open={adminDashboardOpen}
+            onClose={() => setAdminDashboardOpen(false)}
+            onShowToast={showToast}
+          />
+        </Suspense>
+      )}
 
       {/* Live Search Autocomplete Overlay */}
       <LiveSearchOverlay
@@ -4616,28 +4656,36 @@ export default function App() {
         onApplyCatalogSearch={handleApplyCatalogSearch}
       />
 
-      {/* Side-by-Side Product Comparison Modal */}
-      <CompareModal
-        open={compareModalOpen}
-        products={comparedProducts}
-        onClose={() => setCompareModalOpen(false)}
-        onRemoveProduct={(id) => {
-          setCompareIds((prev) => {
-            const next = prev.filter((item) => item !== id);
-            if (next.length === 0) setCompareModalOpen(false);
-            return next;
-          });
-        }}
-        onAddToBag={handleAddCatalogProduct}
-      />
+      {/* Side-by-Side Product Comparison Modal (Lazy-Loaded) */}
+      {compareModalOpen && (
+        <Suspense fallback={null}>
+          <CompareModal
+            open={compareModalOpen}
+            products={comparedProducts}
+            onClose={() => setCompareModalOpen(false)}
+            onRemoveProduct={(id) => {
+              setCompareIds((prev) => {
+                const next = prev.filter((item) => item !== id);
+                if (next.length === 0) setCompareModalOpen(false);
+                return next;
+              });
+            }}
+            onAddToBag={handleAddCatalogProduct}
+          />
+        </Suspense>
+      )}
 
-      {/* Interactive 3-Step Bespoke Vessel Finder Modal */}
-      <BottleFinderModal
-        open={finderOpen}
-        onClose={() => setFinderOpen(false)}
-        onQuickView={handleOpenQuickView}
-        onAddToBag={handleAddCatalogProduct}
-      />
+      {/* Interactive 3-Step Bespoke Vessel Finder Modal (Lazy-Loaded) */}
+      {finderOpen && (
+        <Suspense fallback={null}>
+          <BottleFinderModal
+            open={finderOpen}
+            onClose={() => setFinderOpen(false)}
+            onQuickView={handleOpenQuickView}
+            onAddToBag={handleAddCatalogProduct}
+          />
+        </Suspense>
+      )}
 
       {/* Floating Compare Tray (shown when 1–3 products are selected for comparison) */}
       {comparedProducts.length > 0 && !compareModalOpen && (
@@ -4701,26 +4749,30 @@ export default function App() {
         </div>
       )}
 
-      {/* AR Camera Bottle Scanner, Dimension Matcher & Desk Placement Preview */}
-      <ARBottleScannerModal
-        open={arScannerOpen}
-        previewProduct={arPreviewTarget?.product ?? null}
-        previewFinishId={arPreviewTarget?.finishId ?? null}
-        previewSizeLabel={arPreviewTarget?.sizeLabel ?? null}
-        previewEngravingText={arPreviewTarget?.engravingText ?? null}
-        previewEngravingFont={arPreviewTarget?.engravingFont}
-        previewEngravingOrientation={arPreviewTarget?.engravingOrientation}
-        previewShowBoot={arPreviewTarget?.showBoot}
-        previewBootHex={arPreviewTarget?.bootHex ?? null}
-        isStudioBuild={Boolean(arPreviewTarget?.isStudioBuild)}
-        onClose={() => {
-          setArScannerOpen(false);
-          setArPreviewTarget(null);
-        }}
-        onQuickViewProduct={handleOpenQuickView}
-        onAddToBag={handleAddCatalogProduct}
-        onShowToast={showToast}
-      />
+      {/* AR Camera Bottle Scanner, Dimension Matcher & Desk Placement Preview (Lazy-Loaded) */}
+      {arScannerOpen && (
+        <Suspense fallback={null}>
+          <ARBottleScannerModal
+            open={arScannerOpen}
+            previewProduct={arPreviewTarget?.product ?? null}
+            previewFinishId={arPreviewTarget?.finishId ?? null}
+            previewSizeLabel={arPreviewTarget?.sizeLabel ?? null}
+            previewEngravingText={arPreviewTarget?.engravingText ?? null}
+            previewEngravingFont={arPreviewTarget?.engravingFont}
+            previewEngravingOrientation={arPreviewTarget?.engravingOrientation}
+            previewShowBoot={arPreviewTarget?.showBoot}
+            previewBootHex={arPreviewTarget?.bootHex ?? null}
+            isStudioBuild={Boolean(arPreviewTarget?.isStudioBuild)}
+            onClose={() => {
+              setArScannerOpen(false);
+              setArPreviewTarget(null);
+            }}
+            onQuickViewProduct={handleOpenQuickView}
+            onAddToBag={handleAddCatalogProduct}
+            onShowToast={showToast}
+          />
+        </Suspense>
+      )}
 
       {/* Waterholic AI Hydration Concierge Drawer (Chat, Search & Maps Grounding, Transcribe, Live Voice) */}
       <AiConciergeDrawer

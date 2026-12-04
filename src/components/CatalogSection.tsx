@@ -27,6 +27,7 @@ import {
   triggerMicroHapticTick,
   triggerSwipeUpAddHaptic,
 } from '../utils/hapticFeedback';
+import { useAuth } from '../contexts/AuthContext';
 import { useCurrency } from '../contexts/CurrencyContext';
 
 const SWIPE_UP_THRESHOLD = 44;
@@ -153,29 +154,36 @@ interface CatalogSectionProps {
 type PriceRange = 'all' | 'under8' | '8to14' | '14to24' | 'over24';
 type SortKey =
   | 'featured'
-  | 'popularity'
+  | 'newest'
   | 'price-asc'
   | 'price-desc'
+  | 'popularity'
   | 'rating'
   | 'name';
 
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: 'featured', label: 'Featured' },
-  { value: 'popularity', label: 'Popularity' },
+  { value: 'newest', label: 'Newest Arrivals' },
   { value: 'price-asc', label: 'Price: Low to High' },
   { value: 'price-desc', label: 'Price: High to Low' },
+  { value: 'popularity', label: 'Popularity' },
   { value: 'rating', label: 'Highest Rated' },
   { value: 'name', label: 'Name: A–Z' },
 ];
 
 const SORT_LABELS: Record<SortKey, string> = {
   featured: 'Featured',
-  popularity: 'Popularity',
+  newest: 'Newest Arrivals',
   'price-asc': 'Price: Low to High',
   'price-desc': 'Price: High to Low',
+  popularity: 'Popularity',
   rating: 'Highest Rated',
   name: 'Name: A–Z',
 };
+
+const PRODUCT_CATALOG_INDEX = new Map<string, number>(
+  PRODUCTS.map((product, index) => [product.id, index])
+);
 
 function getMostPopularSize(product: Product) {
   return (
@@ -185,13 +193,24 @@ function getMostPopularSize(product: Product) {
   );
 }
 
-function getDisplayUnitPrice(product: Product): number {
+function getDisplayUnitPrice(
+  product: Product,
+  liveSalePriceUsd?: number | null
+): number {
   const popularSize = getMostPopularSize(product);
-  return product.price + (popularSize?.priceDelta ?? 0);
+  const basePrice =
+    liveSalePriceUsd && liveSalePriceUsd > 0 ? liveSalePriceUsd : product.price;
+  return basePrice + (popularSize?.priceDelta ?? 0);
 }
 
 function getPopularityScore(product: Product): number {
   return product.reviews * (product.rating / 5);
+}
+
+function getNewestArrivalScore(product: Product): number {
+  const catalogIndex = PRODUCT_CATALOG_INDEX.get(product.id) ?? 0;
+  const isNewTag = product.tag?.trim().toLowerCase() === 'new' ? 10000 : 0;
+  return isNewTag + catalogIndex;
 }
 
 function ProductCard({
@@ -215,7 +234,11 @@ function ProductCard({
   onAddToBag: (payload: AddToBagPayload) => void;
   onArPreview?: (product: Product, finishId: string) => void;
 }) {
+  const { inventoryMap } = useAuth();
   const { formatPrice } = useCurrency();
+  const liveInv = inventoryMap[product.id];
+  const isOutOfStock = liveInv?.stockStatus === 'out_of_stock';
+  const isLowStock = liveInv?.stockStatus === 'low_stock';
   const [selectedFinishIdx, setSelectedFinishIdx] = useState(0);
   const [imgError, setImgError] = useState(false);
   const [justAdded, setJustAdded] = useState(false);
@@ -268,7 +291,11 @@ function ProductCard({
   const activeFinish = product.finishes[selectedFinishIdx] ?? defaultFinish;
   const popularSize = getMostPopularSize(product);
   const defaultSizeLabel = popularSize?.label ?? product.capacity;
-  const unitPrice = getDisplayUnitPrice(product);
+  const standardUnitPrice = getDisplayUnitPrice(product);
+  const unitPrice =
+    liveInv?.salePriceUsd && liveInv.salePriceUsd > 0
+      ? liveInv.salePriceUsd + (popularSize?.priceDelta ?? 0)
+      : standardUnitPrice;
   const catMeta = CATEGORY_MAP[product.category];
 
   const handleSelectFinish = (idx: number) => {
@@ -810,6 +837,14 @@ function ProductCard({
               <span className="product-meta-accent">{product.tag}</span>
             </>
           )}
+          {isOutOfStock && (
+            <span className="stock-pill is-out_of_stock">Out of Stock</span>
+          )}
+          {isLowStock && (
+            <span className="stock-pill is-low_stock">
+              Only {liveInv.stockCount} left
+            </span>
+          )}
         </div>
 
         <h3 className="product-card-title">
@@ -899,7 +934,14 @@ function ProductCard({
         </div>
 
         <div className="product-card-footer">
-          <span className="product-price tabular-nums">{formatPrice(unitPrice)}</span>
+          <div className="product-price-group tabular-nums">
+            <span className="product-price">{formatPrice(unitPrice)}</span>
+            {unitPrice < standardUnitPrice && (
+              <span className="product-price-strike">
+                {formatPrice(standardUnitPrice)}
+              </span>
+            )}
+          </div>
           <div className="product-card-actions">
             <motion.button
               type="button"
@@ -915,18 +957,26 @@ function ProductCard({
               ref={addBtnRef}
               type="button"
               className={`btn-card-primary${justAdded ? ' is-added' : ''}`}
-              onClick={handleQuickAdd}
+              onClick={
+                isOutOfStock
+                  ? () => onQuickView(product, activeFinish.id)
+                  : handleQuickAdd
+              }
             >
               <AnimatePresence mode="wait" initial={false}>
                 <motion.span
-                  key={justAdded ? 'added' : 'add'}
+                  key={isOutOfStock ? 'notify' : justAdded ? 'added' : 'add'}
                   className="btn-card-label"
                   initial={{ opacity: 0, y: 7 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -7 }}
                   transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                 >
-                  {justAdded ? 'Added ✓' : 'Add to Bag'}
+                  {isOutOfStock
+                    ? 'Notify Me'
+                    : justAdded
+                      ? 'Added ✓'
+                      : 'Add to Bag'}
                 </motion.span>
               </AnimatePresence>
             </button>
@@ -960,6 +1010,7 @@ export function CatalogSection({
   onOpenArScanner,
   onArPreviewProduct,
 }: CatalogSectionProps) {
+  const { inventoryMap } = useAuth();
   const { formatPrice } = useCurrency();
   const [selectedVariety, setSelectedVariety] = useState<string>('all');
   const [selectedMaterial, setSelectedMaterial] = useState<string>('all');
@@ -1089,27 +1140,37 @@ export function CatalogSection({
     });
 
     const sorted = [...list];
+    const effectivePrice = (product: Product) =>
+      getDisplayUnitPrice(product, inventoryMap[product.id]?.salePriceUsd);
+
     switch (sortBy) {
+      case 'newest':
+        sorted.sort(
+          (a, b) =>
+            getNewestArrivalScore(b) - getNewestArrivalScore(a) ||
+            b.rating - a.rating
+        );
+        break;
       case 'popularity':
         sorted.sort(
           (a, b) =>
             getPopularityScore(b) - getPopularityScore(a) ||
             b.reviews - a.reviews ||
             b.rating - a.rating ||
-            getDisplayUnitPrice(a) - getDisplayUnitPrice(b)
+            effectivePrice(a) - effectivePrice(b)
         );
         break;
       case 'price-asc':
         sorted.sort(
           (a, b) =>
-            getDisplayUnitPrice(a) - getDisplayUnitPrice(b) ||
+            effectivePrice(a) - effectivePrice(b) ||
             getPopularityScore(b) - getPopularityScore(a)
         );
         break;
       case 'price-desc':
         sorted.sort(
           (a, b) =>
-            getDisplayUnitPrice(b) - getDisplayUnitPrice(a) ||
+            effectivePrice(b) - effectivePrice(a) ||
             getPopularityScore(b) - getPopularityScore(a)
         );
         break;
@@ -1139,6 +1200,7 @@ export function CatalogSection({
     sortBy,
     showSavedOnly,
     savedIds,
+    inventoryMap,
   ]);
 
   // Reset to page 1 when filters change
@@ -1407,7 +1469,7 @@ export function CatalogSection({
                   className={`filter-select filter-select--with-icon${
                     sortBy !== 'featured' ? ' is-active-sort' : ''
                   }`}
-                  aria-label="Sort products by price or popularity"
+                  aria-label="Sort products by price, newest arrivals, or popularity"
                   value={sortBy}
                   onChange={(e) => {
                     triggerMicroHapticTick();

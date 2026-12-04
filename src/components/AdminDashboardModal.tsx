@@ -1,29 +1,44 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   BarChart3,
+  BellRing,
   Building2,
   Check,
+  Copy,
+  LifeBuoy,
+  Mail,
   MessageSquare,
   Package,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useCurrency } from '../contexts/CurrencyContext';
+import { PRODUCTS } from '../data/products';
 import type {
   BulkQuoteRecord,
   BulkQuoteStatus,
+  NewsletterSubscriberRecord,
   ProductQuestion,
+  ProductStockOverrideStatus,
+  SupportTicketRecord,
+  SupportTicketStatus,
 } from '../types/profile';
 import {
   advanceAdminOrderStatus,
+  broadcastAdminProductAlert,
   loadAdminAnalytics,
   loadAdminBulkQuotes,
+  loadAdminNewsletterSubscribers,
   loadAdminOrders,
   loadAdminQuestions,
+  loadAdminSupportTickets,
   postAdminOfficialAnswer,
   updateAdminBulkQuoteStatus,
+  updateAdminSupportTicket,
+  upsertAdminProductInventory,
   type AdminAnalyticsSnapshot,
   type AdminOrderRow,
 } from '../services/firestoreCommerceSuite';
@@ -34,7 +49,14 @@ interface AdminDashboardModalProps {
   onShowToast?: (message: string) => void;
 }
 
-type AdminTab = 'orders' | 'qa' | 'quotes' | 'analytics';
+type AdminTab =
+  | 'orders'
+  | 'support'
+  | 'inventory'
+  | 'qa'
+  | 'quotes'
+  | 'newsletter'
+  | 'analytics';
 
 const STEP_LABELS: Record<1 | 2 | 3 | 4, string> = {
   1: 'Confirmed',
@@ -48,32 +70,47 @@ export function AdminDashboardModal({
   onClose,
   onShowToast,
 }: AdminDashboardModalProps) {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, inventoryMap } = useAuth();
   const { formatPrice } = useCurrency();
   const [tab, setTab] = useState<AdminTab>('orders');
   const [loading, setLoading] = useState(false);
 
   const [orders, setOrders] = useState<AdminOrderRow[]>([]);
+  const [tickets, setTickets] = useState<SupportTicketRecord[]>([]);
   const [questions, setQuestions] = useState<ProductQuestion[]>([]);
   const [quotes, setQuotes] = useState<BulkQuoteRecord[]>([]);
+  const [subscribers, setSubscribers] = useState<NewsletterSubscriberRecord[]>([]);
   const [analytics, setAnalytics] = useState<AdminAnalyticsSnapshot | null>(null);
 
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
+  const [ticketReplyDrafts, setTicketReplyDrafts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  // Inventory Override & Alert Broadcast Editor State
+  const [invProductId, setInvProductId] = useState<string>(PRODUCTS[0]?.id ?? '');
+  const [invStatus, setInvStatus] = useState<ProductStockOverrideStatus>('in_stock');
+  const [invCount, setInvCount] = useState<string>('40');
+  const [invSalePrice, setInvSalePrice] = useState<string>('');
+  const [invNote, setInvNote] = useState<string>('');
 
   const refreshAll = useCallback(async () => {
     if (!isAdmin) return;
     setLoading(true);
     try {
-      const [ordList, qList, quoteList, stats] = await Promise.all([
-        loadAdminOrders(),
-        loadAdminQuestions(),
-        loadAdminBulkQuotes(),
-        loadAdminAnalytics(),
-      ]);
+      const [ordList, ticketList, qList, quoteList, subList, stats] =
+        await Promise.all([
+          loadAdminOrders(),
+          loadAdminSupportTickets(),
+          loadAdminQuestions(),
+          loadAdminBulkQuotes(),
+          loadAdminNewsletterSubscribers(),
+          loadAdminAnalytics(),
+        ]);
       setOrders(ordList);
+      setTickets(ticketList);
       setQuestions(qList);
       setQuotes(quoteList);
+      setSubscribers(subList);
       setAnalytics(stats);
     } finally {
       setLoading(false);
@@ -87,6 +124,21 @@ export function AdminDashboardModal({
   }, [open, isAdmin, refreshAll]);
 
   useEffect(() => {
+    const existing = inventoryMap[invProductId];
+    if (existing) {
+      setInvStatus(existing.stockStatus);
+      setInvCount(String(existing.stockCount));
+      setInvSalePrice(existing.salePriceUsd ? String(existing.salePriceUsd) : '');
+      setInvNote(existing.restockNote ?? '');
+    } else {
+      setInvStatus('in_stock');
+      setInvCount('40');
+      setInvSalePrice('');
+      setInvNote('');
+    }
+  }, [invProductId, inventoryMap]);
+
+  useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -96,6 +148,9 @@ export function AdminDashboardModal({
   }, [open, onClose]);
 
   if (!open || !isAdmin || !user) return null;
+
+  const selectedInvProduct =
+    PRODUCTS.find((p) => p.id === invProductId) ?? PRODUCTS[0];
 
   const handleStepChange = async (
     order: AdminOrderRow,
@@ -119,6 +174,95 @@ export function AdminDashboardModal({
         );
         onShowToast?.(
           `Order #${order.orderNumber} updated to ${STEP_LABELS[nextStep]}.`
+        );
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleUpdateTicket = async (
+    ticket: SupportTicketRecord,
+    nextStatus: SupportTicketStatus
+  ) => {
+    setBusyId(ticket.id);
+    const reply = (ticketReplyDrafts[ticket.id] ?? '').trim();
+    try {
+      const ok = await updateAdminSupportTicket(ticket.id, {
+        status: nextStatus,
+        adminReply: reply || undefined,
+        recipientEmail: ticket.email,
+        recipientName: ticket.name,
+      });
+      if (ok) {
+        setTickets((prev) =>
+          prev.map((t) =>
+            t.id === ticket.id
+              ? {
+                  ...t,
+                  status: nextStatus,
+                  adminReply: reply || t.adminReply,
+                }
+              : t
+          )
+        );
+        if (reply) {
+          setTicketReplyDrafts((prev) => ({ ...prev, [ticket.id]: '' }));
+        }
+        onShowToast?.(
+          reply
+            ? `Reply sent & ticket ${ticket.id} marked ${nextStatus.replace('_', ' ')}.`
+            : `Ticket ${ticket.id} marked ${nextStatus.replace('_', ' ')}.`
+        );
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSaveInventory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!invProductId) return;
+    setBusyId(`inv_${invProductId}`);
+    try {
+      const parsedSale = Number(invSalePrice);
+      const ok = await upsertAdminProductInventory({
+        productId: invProductId,
+        stockStatus: invStatus,
+        stockCount: Math.max(0, Number(invCount) || 0),
+        salePriceUsd:
+          invSalePrice.trim() && Number.isFinite(parsedSale) && parsedSale > 0
+            ? parsedSale
+            : undefined,
+        restockNote: invNote.trim() || undefined,
+      });
+      if (ok) {
+        onShowToast?.(
+          `Live inventory updated for ${selectedInvProduct?.name ?? invProductId}.`
+        );
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleBroadcastAlert = async (type: 'restock' | 'price_drop') => {
+    if (!invProductId) return;
+    setBusyId(`bcast_${type}`);
+    try {
+      const parsedSale = Number(invSalePrice);
+      const res = await broadcastAdminProductAlert(
+        invProductId,
+        type,
+        type === 'price_drop' && Number.isFinite(parsedSale) && parsedSale > 0
+          ? parsedSale
+          : undefined
+      );
+      if (res.ok) {
+        onShowToast?.(
+          res.notifiedCount > 0
+            ? `Broadcast ${type.replace('_', ' ')} alert to ${res.notifiedCount} subscribed member(s)!`
+            : 'No members currently subscribed to alerts for this product.'
         );
       }
     } finally {
@@ -166,6 +310,17 @@ export function AdminDashboardModal({
       setBusyId(null);
     }
   };
+
+  const handleCopyNewsletterEmails = () => {
+    const uniqueEmails = Array.from(new Set(subscribers.map((s) => s.email)));
+    if (uniqueEmails.length === 0) return;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(uniqueEmails.join(', ')).catch(() => {});
+    }
+    onShowToast?.(`Copied ${uniqueEmails.length} subscriber email(s) to clipboard.`);
+  };
+
+  const inventoryOverrides = Object.values(inventoryMap);
 
   return (
     <div
@@ -225,14 +380,29 @@ export function AdminDashboardModal({
                 icon: <Package size={14} aria-hidden="true" />,
               },
               {
+                id: 'support',
+                label: `Support (${tickets.length})`,
+                icon: <LifeBuoy size={14} aria-hidden="true" />,
+              },
+              {
+                id: 'inventory',
+                label: `Inventory (${inventoryOverrides.length})`,
+                icon: <SlidersHorizontal size={14} aria-hidden="true" />,
+              },
+              {
                 id: 'qa',
-                label: `Q&A Desk (${questions.length})`,
+                label: `Q&A (${questions.length})`,
                 icon: <MessageSquare size={14} aria-hidden="true" />,
               },
               {
                 id: 'quotes',
-                label: `Bulk Quotes (${quotes.length})`,
+                label: `Bulk (${quotes.length})`,
                 icon: <Building2 size={14} aria-hidden="true" />,
+              },
+              {
+                id: 'newsletter',
+                label: `Newsletter (${subscribers.length})`,
+                icon: <Mail size={14} aria-hidden="true" />,
               },
               {
                 id: 'analytics',
@@ -307,7 +477,233 @@ export function AdminDashboardModal({
             </div>
           )}
 
-          {/* TAB 2: OFFICIAL Q&A ANSWER DESK */}
+          {/* TAB 2: SUPPORT & WARRANTY TICKETS */}
+          {tab === 'support' && (
+            <div className="admin-list">
+              {tickets.length === 0 ? (
+                <p className="admin-empty">
+                  No support or warranty tickets submitted yet. Submissions from
+                  the storefront Support form appear here immediately.
+                </p>
+              ) : (
+                tickets.map((t) => (
+                  <article key={t.id} className="admin-card">
+                    <div className="admin-card-top">
+                      <div>
+                        <strong>
+                          {t.topic}{' '}
+                          <span className="admin-muted tabular-nums">
+                            ({t.id})
+                          </span>
+                        </strong>
+                        <p className="admin-muted">
+                          {t.name} · {t.email} · {t.createdAt}
+                          {t.orderNumber ? ` · Order #${t.orderNumber}` : ''}
+                        </p>
+                      </div>
+                      <span
+                        className={`bulk-status-badge is-${
+                          t.status === 'resolved'
+                            ? 'approved'
+                            : t.status === 'in_progress'
+                              ? 'quoted'
+                              : 'new'
+                        }`}
+                      >
+                        {t.status.replace('_', ' ')}
+                      </span>
+                    </div>
+                    <p>{t.message}</p>
+                    {t.adminReply && (
+                      <div className="admin-existing-answer">
+                        <strong>Official Reply:</strong> {t.adminReply}
+                      </div>
+                    )}
+                    <div className="admin-reply-row">
+                      <input
+                        type="text"
+                        placeholder="Write official care reply (also triggers email notice)..."
+                        value={ticketReplyDrafts[t.id] ?? ''}
+                        onChange={(e) =>
+                          setTicketReplyDrafts((prev) => ({
+                            ...prev,
+                            [t.id]: e.target.value,
+                          }))
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="btn-card-primary"
+                        disabled={busyId === t.id}
+                        onClick={() => void handleUpdateTicket(t, 'resolved')}
+                      >
+                        {busyId === t.id ? 'Saving...' : 'Reply & Resolve'}
+                      </button>
+                    </div>
+                    <div className="admin-step-bar">
+                      {(['open', 'in_progress', 'resolved'] as const).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          disabled={busyId === t.id}
+                          className={`admin-step-btn${
+                            t.status === st ? ' is-active' : ''
+                          }`}
+                          onClick={() => void handleUpdateTicket(t, st)}
+                        >
+                          Mark {st.replace('_', ' ')}
+                        </button>
+                      ))}
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
+          )}
+
+          {/* TAB 3: LIVE INVENTORY OVERRIDES & ALERT BROADCASTS */}
+          {tab === 'inventory' && (
+            <div className="admin-list">
+              <form
+                className="admin-card admin-inventory-form"
+                onSubmit={(e) => void handleSaveInventory(e)}
+              >
+                <div className="admin-card-top">
+                  <div>
+                    <strong>Live Product Stock &amp; Sale Price Override</strong>
+                    <p className="admin-muted">
+                      Changes publish immediately to storefront product cards &amp;
+                      quick-view modals via Firestore.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="admin-inventory-grid">
+                  <label className="form-field">
+                    <span>Product</span>
+                    <select
+                      className="filter-select"
+                      value={invProductId}
+                      onChange={(e) => setInvProductId(e.target.value)}
+                    >
+                      {PRODUCTS.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} (Base ${p.price})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="form-field">
+                    <span>Stock Status</span>
+                    <select
+                      className="filter-select"
+                      value={invStatus}
+                      onChange={(e) =>
+                        setInvStatus(e.target.value as ProductStockOverrideStatus)
+                      }
+                    >
+                      <option value="in_stock">In Stock</option>
+                      <option value="low_stock">Low Stock</option>
+                      <option value="out_of_stock">Out of Stock</option>
+                    </select>
+                  </label>
+
+                  <label className="form-field">
+                    <span>Units Available</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100000}
+                      value={invCount}
+                      onChange={(e) => setInvCount(e.target.value)}
+                    />
+                  </label>
+
+                  <label className="form-field">
+                    <span>Sale Price Override (USD, optional)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={5000}
+                      placeholder={`Leave blank for $${selectedInvProduct?.price ?? 0}`}
+                      value={invSalePrice}
+                      onChange={(e) => setInvSalePrice(e.target.value)}
+                    />
+                  </label>
+                </div>
+
+                <label className="form-field">
+                  <span>Restock / Promo Note (optional)</span>
+                  <input
+                    type="text"
+                    maxLength={160}
+                    placeholder="e.g. Back in stock Friday · Limited seasonal drop"
+                    value={invNote}
+                    onChange={(e) => setInvNote(e.target.value)}
+                  />
+                </label>
+
+                <div className="admin-inventory-actions">
+                  <button
+                    type="submit"
+                    className="btn-card-primary"
+                    disabled={busyId === `inv_${invProductId}`}
+                  >
+                    {busyId === `inv_${invProductId}`
+                      ? 'Publishing...'
+                      : 'Publish Live Override'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-card-secondary"
+                    disabled={busyId === 'bcast_restock'}
+                    onClick={() => void handleBroadcastAlert('restock')}
+                  >
+                    <BellRing size={13} aria-hidden="true" />
+                    Broadcast Restock Alert
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-card-secondary"
+                    disabled={busyId === 'bcast_price_drop'}
+                    onClick={() => void handleBroadcastAlert('price_drop')}
+                  >
+                    <BellRing size={13} aria-hidden="true" />
+                    Broadcast Price-Drop Alert
+                  </button>
+                </div>
+              </form>
+
+              {inventoryOverrides.length > 0 && (
+                <div className="admin-card">
+                  <h3>Active Catalog Overrides ({inventoryOverrides.length})</h3>
+                  <ul className="admin-stat-list tabular-nums">
+                    {inventoryOverrides.map((ov) => {
+                      const prod = PRODUCTS.find((p) => p.id === ov.productId);
+                      return (
+                        <li key={ov.productId}>
+                          <span>
+                            {prod?.name ?? ov.productId} ·{' '}
+                            <strong className={`stock-pill is-${ov.stockStatus}`}>
+                              {ov.stockStatus.replace('_', ' ')} ({ov.stockCount})
+                            </strong>
+                          </span>
+                          <strong>
+                            {ov.salePriceUsd
+                              ? `Sale ${formatPrice(ov.salePriceUsd)}`
+                              : 'Standard Price'}
+                          </strong>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 4: OFFICIAL Q&A ANSWER DESK */}
           {tab === 'qa' && (
             <div className="admin-list">
               {questions.length === 0 ? (
@@ -361,7 +757,7 @@ export function AdminDashboardModal({
             </div>
           )}
 
-          {/* TAB 3: BULK QUOTES INBOX */}
+          {/* TAB 5: BULK QUOTES INBOX */}
           {tab === 'quotes' && (
             <div className="admin-list">
               {quotes.length === 0 ? (
@@ -416,13 +812,63 @@ export function AdminDashboardModal({
             </div>
           )}
 
-          {/* TAB 4: REFERRAL & BUNDLE ANALYTICS */}
+          {/* TAB 6: NEWSLETTER SUBSCRIBERS */}
+          {tab === 'newsletter' && (
+            <div className="admin-list">
+              <div className="admin-card">
+                <div className="admin-card-top">
+                  <div>
+                    <strong>Hydration Club Subscribers ({subscribers.length})</strong>
+                    <p className="admin-muted">
+                      Captured from both Support Dispatch and Footer signup forms.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-card-secondary"
+                    disabled={subscribers.length === 0}
+                    onClick={handleCopyNewsletterEmails}
+                  >
+                    <Copy size={13} aria-hidden="true" />
+                    Copy Emails
+                  </button>
+                </div>
+                {subscribers.length === 0 ? (
+                  <p className="admin-muted">
+                    No newsletter subscribers recorded yet.
+                  </p>
+                ) : (
+                  <ul className="admin-stat-list tabular-nums">
+                    {subscribers.map((s) => (
+                      <li key={s.id}>
+                        <span>{s.email}</span>
+                        <span className="admin-muted">
+                          {s.source}
+                          {s.country ? ` · ${s.country}` : ''} · {s.createdAt}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 7: REFERRAL & BUNDLE ANALYTICS */}
           {tab === 'analytics' && (
             <div className="admin-analytics-grid">
               <div className="admin-kpi-row tabular-nums">
                 <div className="admin-kpi-card">
                   <span>Cloud Orders</span>
                   <strong>{orders.length}</strong>
+                </div>
+                <div className="admin-kpi-card">
+                  <span>Support Tickets</span>
+                  <strong>{tickets.length}</strong>
+                </div>
+                <div className="admin-kpi-card">
+                  <span>Subscribers</span>
+                  <strong>{subscribers.length}</strong>
                 </div>
                 <div className="admin-kpi-card">
                   <span>Verified Referrals</span>
@@ -482,3 +928,4 @@ export function AdminDashboardModal({
     </div>
   );
 }
+

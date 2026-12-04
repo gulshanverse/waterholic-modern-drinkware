@@ -21,6 +21,7 @@ export interface CheckoutRequestBody {
   deliverySpeed?: ServerDeliverySpeed;
   promoCode?: string | null;
   studentDiscountActive?: boolean;
+  glacierFreeShipping?: boolean;
   currencyCode?: string;
   localizedMultiplier?: number;
   verifiedProviderRef?: string;
@@ -86,6 +87,8 @@ const SERVER_PROMO_CODES: Record<
   WATER10: { label: 'WATER10 (10% Off)', pctOff: 0.1 },
   FIRST10: { label: 'FIRST10 (10% Welcome)', pctOff: 0.1 },
   CAMPUS15: { label: 'CAMPUS15 (15% Student)', pctOff: 0.15 },
+  GLACIER15: { label: 'GLACIER15 (15% Glacier Elite)', pctOff: 0.15 },
+  HYDRATE20: { label: 'HYDRATE20 (20% Glacier Sovereign)', pctOff: 0.2, freeShip: true },
   FREESHIP: { label: 'FREESHIP (Free Shipping)', pctOff: 0, freeShip: true },
 };
 
@@ -166,7 +169,9 @@ function computeAuthoritativeTotals(body: Partial<CheckoutRequestBody>): {
     body.deliverySpeed === 'priority' ? 'priority' : 'standard';
   const discountedSubtotal = Math.max(0, subtotal - discountAmount);
   const qualifiesFreeStandard =
-    discountedSubtotal >= FREE_SHIPPING_THRESHOLD || Boolean(promoObj?.freeShip);
+    discountedSubtotal >= FREE_SHIPPING_THRESHOLD ||
+    Boolean(promoObj?.freeShip) ||
+    Boolean(body.glacierFreeShipping);
   const shippingCost =
     deliverySpeed === 'priority'
       ? PRIORITY_SHIPPING_FEE
@@ -353,6 +358,84 @@ export function verifyRazorpayPaymentSignature(rawBody: unknown): {
     sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
 
   return { verified, paymentId };
+}
+
+/**
+ * Verifies a Stripe webhook `Stripe-Signature` header (`t=...,v1=...`) using HMAC-SHA256.
+ */
+export function verifyStripeWebhookSignature(
+  rawBody: Buffer,
+  signatureHeader: string
+): { verified: boolean; configured: boolean; reason?: string } {
+  const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
+  if (!secret) {
+    return { verified: false, configured: false, reason: 'STRIPE_WEBHOOK_SECRET not configured' };
+  }
+  if (!signatureHeader || !rawBody.length) {
+    return { verified: false, configured: true, reason: 'Missing Stripe-Signature header or payload' };
+  }
+
+  let timestamp = '';
+  const v1Sigs: string[] = [];
+  for (const part of signatureHeader.split(',')) {
+    const [k, v] = part.trim().split('=');
+    if (k === 't' && v) timestamp = v;
+    if (k === 'v1' && v) v1Sigs.push(v);
+  }
+  if (!timestamp || v1Sigs.length === 0) {
+    return { verified: false, configured: true, reason: 'Malformed Stripe-Signature header' };
+  }
+
+  const tsNum = Number(timestamp);
+  if (!Number.isFinite(tsNum) || Math.abs(Math.floor(Date.now() / 1000) - tsNum) > 300) {
+    return { verified: false, configured: true, reason: 'Webhook timestamp outside tolerance' };
+  }
+
+  const signedPayload = `${timestamp}.${rawBody.toString('utf8')}`;
+  const expected = crypto
+    .createHmac('sha256', secret)
+    .update(signedPayload)
+    .digest('hex');
+  const expBuf = Buffer.from(expected, 'utf8');
+
+  const matched = v1Sigs.some((sig) => {
+    const sigBuf = Buffer.from(sig, 'utf8');
+    return sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
+  });
+
+  return matched
+    ? { verified: true, configured: true }
+    : { verified: false, configured: true, reason: 'Invalid Stripe webhook signature' };
+}
+
+/**
+ * Verifies a Razorpay webhook `x-razorpay-signature` header using HMAC-SHA256.
+ */
+export function verifyRazorpayWebhookSignature(
+  rawBody: Buffer,
+  signatureHeader: string
+): { verified: boolean; configured: boolean; reason?: string } {
+  const secret = process.env.RAZORPAY_WEBHOOK_SECRET?.trim();
+  if (!secret) {
+    return { verified: false, configured: false, reason: 'RAZORPAY_WEBHOOK_SECRET not configured' };
+  }
+  const sig = signatureHeader.trim();
+  if (!sig || !rawBody.length) {
+    return { verified: false, configured: true, reason: 'Missing x-razorpay-signature header or payload' };
+  }
+
+  const expected = crypto
+    .createHmac('sha256', secret)
+    .update(rawBody)
+    .digest('hex');
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expBuf = Buffer.from(expected, 'utf8');
+  const matched =
+    sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
+
+  return matched
+    ? { verified: true, configured: true }
+    : { verified: false, configured: true, reason: 'Invalid Razorpay webhook signature' };
 }
 
 export async function processWaterholicCheckout(

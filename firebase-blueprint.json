@@ -77,6 +77,10 @@
           "type": "array",
           "description": "Bounded list of cart items saved for later (max 30)."
         },
+        "savedAddresses": {
+          "type": "array",
+          "description": "Bounded list of saved shipping addresses synced across devices (max 15)."
+        },
         "referralCode": {
           "type": "string",
           "description": "Unique member referral code for inviting friends.",
@@ -958,6 +962,50 @@
       },
       "required": ["ownerId", "organizationName", "contactName", "contactEmail", "eventType", "productId", "productName", "finishName", "quantity", "engravingText", "unitPrice", "discountPct", "estimatedTotal", "turnaroundLabel", "status", "createdAt", "updatedAt"]
     },
+    "SupportTicketDoc": {
+      "title": "Customer Support & Warranty Ticket",
+      "description": "Persisted customer inquiry or lifetime warranty claim managed in the Admin Dashboard.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "minLength": 4, "maxLength": 180 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved"] },
+        "adminReply": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "email", "topic", "message", "status", "createdAt", "updatedAt"]
+    },
+    "NewsletterSubscriberDoc": {
+      "title": "Newsletter Subscriber",
+      "description": "Waterholic Drop Club newsletter signup from support or footer forms.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 4, "maxLength": 180 },
+        "source": { "type": "string", "enum": ["support", "footer"] },
+        "country": { "type": "string", "maxLength": 8 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "source", "createdAt"]
+    },
+    "ProductInventoryDoc": {
+      "title": "Live Product Inventory & Price Override",
+      "description": "Admin-managed live stock status, count, and optional sale price override per product.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "stockStatus": { "type": "string", "enum": ["in_stock", "low_stock", "out_of_stock"] },
+        "stockCount": { "type": "number" },
+        "salePriceUsd": { "type": "number" },
+        "restockNote": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "stockStatus", "stockCount", "updatedAt"]
+    },
     "AdminDoc": {
       "title": "Admin Role Document",
       "description": "Server-managed admin membership lookup document.",
@@ -1046,6 +1094,18 @@
     "/bulkQuotes/{quoteId}": {
       "schema": { "$ref": "#/entities/BulkQuoteDoc" },
       "description": "Corporate, team, and event bulk customizer quote requests."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicketDoc" },
+      "description": "Customer support and lifetime warranty claim tickets."
+    },
+    "/newsletterSubscribers/{subscriberId}": {
+      "schema": { "$ref": "#/entities/NewsletterSubscriberDoc" },
+      "description": "Admin-only newsletter signup records from storefront forms."
+    },
+    "/productInventory/{productId}": {
+      "schema": { "$ref": "#/entities/ProductInventoryDoc" },
+      "description": "Publicly readable live inventory status and price overrides managed by admins."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminDoc" },

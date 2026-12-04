@@ -17,8 +17,11 @@ import {
   getPaymentGatewayConfig,
   processWaterholicCheckout,
   verifyRazorpayPaymentSignature,
+  verifyRazorpayWebhookSignature,
+  verifyStripeWebhookSignature,
 } from './server/payments.ts';
-import { evaluateMockDeliveryEstimate } from './server/deliveryEstimator.ts';
+import { evaluateDeliveryEstimateWithCarrier } from './server/deliveryEstimator.ts';
+import { sendTransactionalEmail } from './server/email.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -40,8 +43,15 @@ async function startServer() {
   const app = express();
   const server = http.createServer(app);
 
-  // Allow base64 image & audio payloads up to 18MB cleanly
-  app.use(express.json({ limit: '18mb' }));
+  // Allow base64 image & audio payloads up to 18MB cleanly, preserving rawBody for HMAC webhook verification
+  app.use(
+    express.json({
+      limit: '18mb',
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
+      },
+    })
+  );
 
   // Health probe
   app.get('/api/health', (_req, res) => {
@@ -215,7 +225,73 @@ async function startServer() {
     }
   });
 
-  // 4.85. Mock PIN Code Delivery & Local Hub Availability Estimator API
+  // 4.82. Payment Webhook Listener (Stripe Stripe-Signature & Razorpay x-razorpay-signature HMAC)
+  app.post('/api/payments/webhook', (req, res) => {
+    try {
+      const rawBody =
+        (req as express.Request & { rawBody?: Buffer }).rawBody ??
+        Buffer.from(JSON.stringify(req.body ?? {}), 'utf8');
+      const stripeSig = String(req.headers['stripe-signature'] ?? '');
+      const razorpaySig = String(req.headers['x-razorpay-signature'] ?? '');
+
+      if (stripeSig) {
+        const result = verifyStripeWebhookSignature(rawBody, stripeSig);
+        if (!result.configured) {
+          res.status(503).json({ received: false, error: result.reason });
+          return;
+        }
+        if (!result.verified) {
+          res.status(400).json({ received: false, error: result.reason });
+          return;
+        }
+        const eventType = String(req.body?.type ?? 'unknown');
+        const eventId = String(req.body?.id ?? '');
+        console.log(`[Stripe Webhook] Verified event ${eventType} (${eventId})`);
+        res.json({ received: true, provider: 'stripe', eventType, eventId });
+        return;
+      }
+
+      if (razorpaySig) {
+        const result = verifyRazorpayWebhookSignature(rawBody, razorpaySig);
+        if (!result.configured) {
+          res.status(503).json({ received: false, error: result.reason });
+          return;
+        }
+        if (!result.verified) {
+          res.status(400).json({ received: false, error: result.reason });
+          return;
+        }
+        const eventType = String(req.body?.event ?? 'unknown');
+        console.log(`[Razorpay Webhook] Verified event ${eventType}`);
+        res.json({ received: true, provider: 'razorpay', eventType });
+        return;
+      }
+
+      res.status(400).json({
+        received: false,
+        error: 'Missing stripe-signature or x-razorpay-signature header.',
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Webhook processing failed.';
+      console.error('[POST /api/payments/webhook] error:', message);
+      res.status(400).json({ received: false, error: message });
+    }
+  });
+
+  // 4.84. Transactional Email Dispatch (Resend REST API with safe dry-run fallback)
+  app.post('/api/email/send', async (req, res) => {
+    try {
+      const result = await sendTransactionalEmail(req.body);
+      res.status(result.ok ? 200 : 502).json(result);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to send email.';
+      res.status(400).json({ ok: false, error: message });
+    }
+  });
+
+  // 4.85. PIN Code Delivery & Local Hub / Live Carrier Availability Estimator API
   app.post('/api/delivery/estimate', async (req, res) => {
     try {
       const {
@@ -232,9 +308,7 @@ async function startServer() {
           .json({ error: 'Please provide a valid PIN or postal code.' });
         return;
       }
-      // Realistic mock API lookup delay (220ms)
-      await new Promise((resolve) => setTimeout(resolve, 220));
-      const estimate = evaluateMockDeliveryEstimate({
+      const estimate = await evaluateDeliveryEstimateWithCarrier({
         pincode,
         productId: typeof productId === 'string' ? productId : undefined,
         finishId: typeof finishId === 'string' ? finishId : undefined,

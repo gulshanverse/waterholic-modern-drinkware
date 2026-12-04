@@ -20,15 +20,20 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type {
   BulkQuoteRecord,
   BulkQuoteStatus,
+  NewsletterSubscriberRecord,
   OrderRecord,
   ProductAlertRecord,
   ProductAlertType,
+  ProductInventoryOverride,
   ProductQuestion,
   ProductReview,
+  ProductStockOverrideStatus,
   ReferralLeaderboardEntry,
   ReplenishmentSubscription,
   SubscriptionCadenceDays,
   SubscriptionStatus,
+  SupportTicketRecord,
+  SupportTicketStatus,
 } from '../types/profile';
 import { evaluateGlacierEliteStatus } from '../utils/referrals';
 
@@ -618,6 +623,17 @@ export async function submitBulkQuoteInCloud(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    void triggerTransactionalEmail({
+      template: 'bulk_quote',
+      to: payload.contactEmail.trim(),
+      recipientName: payload.contactName.trim(),
+      referenceId: quoteId,
+      summary: `${payload.quantity}× ${payload.productName} (${payload.finishName}) for ${payload.organizationName}`,
+      amountLabel: `$${payload.estimatedTotal.toFixed(2)} USD (${payload.discountPct}% off)`,
+      detailText: payload.engravingText
+        ? `Engraving: "${payload.engravingText}" · ${payload.turnaroundLabel}`
+        : payload.turnaroundLabel,
+    });
     return { ok: true, quoteId };
   } catch (error) {
     try {
@@ -959,3 +975,379 @@ export async function loadAdminAnalytics(): Promise<AdminAnalyticsSnapshot> {
     };
   }
 }
+
+// ============================================================================
+// 8. TRANSACTIONAL EMAIL HELPER (RESEND BACKEND WITH DRY-RUN FALLBACK)
+// ============================================================================
+
+export async function triggerTransactionalEmail(payload: {
+  template: 'order_confirmation' | 'support_ticket' | 'bulk_quote' | 'admin_reply';
+  to: string;
+  recipientName?: string;
+  referenceId?: string;
+  summary?: string;
+  amountLabel?: string;
+  detailText?: string;
+}): Promise<{ ok: boolean; sent: boolean; mode?: string }> {
+  const email = payload.to.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, sent: false };
+  }
+  try {
+    const res = await fetch('/api/email/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...payload, to: email }),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      sent?: boolean;
+      mode?: string;
+    } | null;
+    return {
+      ok: Boolean(data?.ok),
+      sent: Boolean(data?.sent),
+      mode: data?.mode,
+    };
+  } catch {
+    return { ok: false, sent: false };
+  }
+}
+
+// ============================================================================
+// 9. SUPPORT & WARRANTY TICKETS (FIRESTORE + ADMIN REPLY)
+// ============================================================================
+
+function mapSupportTicketDoc(
+  id: string,
+  data: Record<string, unknown>
+): SupportTicketRecord {
+  const createdObj = data.createdAt as { toMillis?: () => number } | undefined;
+  const ts = createdObj?.toMillis?.() ?? Date.now();
+  const rawStatus = String(data.status ?? 'open');
+  const status: SupportTicketStatus =
+    rawStatus === 'in_progress' || rawStatus === 'resolved' ? rawStatus : 'open';
+  return {
+    id,
+    ownerId: String(data.ownerId ?? 'guest'),
+    name: String(data.name ?? 'Customer'),
+    email: String(data.email ?? ''),
+    topic: String(data.topic ?? 'General Support'),
+    orderNumber:
+      typeof data.orderNumber === 'string' && data.orderNumber
+        ? data.orderNumber
+        : undefined,
+    message: String(data.message ?? ''),
+    status,
+    adminReply:
+      typeof data.adminReply === 'string' && data.adminReply
+        ? data.adminReply
+        : undefined,
+    createdAt: new Date(ts).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }),
+    createdAtMs: ts,
+  };
+}
+
+export async function submitSupportTicketInCloud(
+  user: User | null,
+  payload: {
+    name: string;
+    email: string;
+    topic: string;
+    orderNumber?: string;
+    message: string;
+  }
+): Promise<{ ok: boolean; ticketId?: string }> {
+  const suffix = Math.random().toString(36).slice(2, 6).toUpperCase();
+  const ticketId = sanitizeId(`WH-SUP-${Date.now().toString(36).toUpperCase()}-${suffix}`);
+  const path = `supportTickets/${ticketId}`;
+  try {
+    const docData: Record<string, unknown> = {
+      ownerId: user?.uid ?? 'guest',
+      name: payload.name.trim().slice(0, 100) || 'Guest',
+      email: payload.email.trim().slice(0, 180),
+      topic: payload.topic.trim().slice(0, 80) || 'General Inquiry',
+      message: payload.message.trim().slice(0, 1200),
+      status: 'open',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    const cleanOrder = payload.orderNumber?.trim().slice(0, 40);
+    if (cleanOrder) {
+      docData.orderNumber = cleanOrder;
+    }
+    await setDoc(doc(db, 'supportTickets', ticketId), docData);
+
+    void triggerTransactionalEmail({
+      template: 'support_ticket',
+      to: payload.email.trim(),
+      recipientName: payload.name.trim(),
+      referenceId: ticketId,
+      summary: `Topic: ${payload.topic}${cleanOrder ? ` · Order ${cleanOrder}` : ''}`,
+      detailText: payload.message.trim().slice(0, 400),
+    });
+
+    return { ok: true, ticketId };
+  } catch (error) {
+    try {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    } catch {
+      // Handled gracefully
+    }
+    return { ok: false };
+  }
+}
+
+export function subscribeUserSupportTickets(
+  userId: string,
+  onUpdate: (tickets: SupportTicketRecord[]) => void
+): () => void {
+  const q = query(
+    collection(db, 'supportTickets'),
+    where('ownerId', '==', userId),
+    limit(20)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapSupportTicketDoc(d.id, d.data()))
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onUpdate(list);
+    },
+    () => {}
+  );
+}
+
+export async function loadAdminSupportTickets(): Promise<SupportTicketRecord[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'supportTickets'), limit(50)));
+    return snap.docs
+      .map((d) => mapSupportTicketDoc(d.id, d.data()))
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  } catch {
+    return [];
+  }
+}
+
+export async function updateAdminSupportTicket(
+  ticketId: string,
+  patch: {
+    status: SupportTicketStatus;
+    adminReply?: string;
+    recipientEmail?: string;
+    recipientName?: string;
+  }
+): Promise<boolean> {
+  const safeId = sanitizeId(ticketId);
+  try {
+    const updateData: Record<string, unknown> = {
+      status: patch.status,
+      updatedAt: serverTimestamp(),
+    };
+    const cleanReply = patch.adminReply?.trim().slice(0, 1000);
+    if (cleanReply) {
+      updateData.adminReply = cleanReply;
+    }
+    await updateDoc(doc(db, 'supportTickets', safeId), updateData);
+
+    if (cleanReply && patch.recipientEmail) {
+      void triggerTransactionalEmail({
+        template: 'admin_reply',
+        to: patch.recipientEmail,
+        recipientName: patch.recipientName,
+        referenceId: safeId,
+        summary: `Ticket status updated to ${patch.status.replace('_', ' ')}`,
+        detailText: cleanReply,
+      });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ============================================================================
+// 10. NEWSLETTER SUBSCRIBERS (SUPPORT & FOOTER FORMS)
+// ============================================================================
+
+export async function subscribeNewsletterInCloud(
+  rawEmail: string,
+  source: 'support' | 'footer',
+  country?: string
+): Promise<{ ok: boolean; subscriberId?: string }> {
+  const email = rawEmail.trim().toLowerCase().slice(0, 180);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false };
+  }
+  const suffix = Math.random().toString(36).slice(2, 7);
+  const subscriberId = sanitizeId(`sub_${source}_${Date.now()}_${suffix}`);
+  const path = `newsletterSubscribers/${subscriberId}`;
+  try {
+    const docData: Record<string, unknown> = {
+      email,
+      source,
+      createdAt: serverTimestamp(),
+    };
+    if (country) {
+      docData.country = country.trim().toUpperCase().slice(0, 8);
+    }
+    await setDoc(doc(db, 'newsletterSubscribers', subscriberId), docData);
+    return { ok: true, subscriberId };
+  } catch (error) {
+    try {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    } catch {
+      // Handled gracefully
+    }
+    return { ok: false };
+  }
+}
+
+export async function loadAdminNewsletterSubscribers(): Promise<
+  NewsletterSubscriberRecord[]
+> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'newsletterSubscribers'), limit(100))
+    );
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        const ts = data.createdAt?.toMillis?.() ?? Date.now();
+        return {
+          id: d.id,
+          email: String(data.email ?? ''),
+          source: data.source === 'footer' ? 'footer' : 'support',
+          country:
+            typeof data.country === 'string' ? data.country : undefined,
+          createdAt: new Date(ts).toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          }),
+          createdAtMs: ts,
+        } as NewsletterSubscriberRecord;
+      })
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  } catch {
+    return [];
+  }
+}
+
+// ============================================================================
+// 11. LIVE PRODUCT INVENTORY OVERRIDES & ADMIN ALERT BROADCASTS
+// ============================================================================
+
+export function subscribeProductInventory(
+  onUpdate: (inventoryMap: Record<string, ProductInventoryOverride>) => void
+): () => void {
+  const q = query(collection(db, 'productInventory'), limit(60));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const next: Record<string, ProductInventoryOverride> = {};
+      for (const d of snap.docs) {
+        const data = d.data();
+        const rawStatus = String(data.stockStatus ?? 'in_stock');
+        const stockStatus: ProductStockOverrideStatus =
+          rawStatus === 'low_stock' || rawStatus === 'out_of_stock'
+            ? rawStatus
+            : 'in_stock';
+        const pid = String(data.productId ?? d.id);
+        next[pid] = {
+          productId: pid,
+          stockStatus,
+          stockCount: Math.max(0, Number(data.stockCount ?? 0)),
+          salePriceUsd:
+            typeof data.salePriceUsd === 'number' && data.salePriceUsd > 0
+              ? data.salePriceUsd
+              : undefined,
+          restockNote:
+            typeof data.restockNote === 'string' ? data.restockNote : undefined,
+          updatedAtMs: data.updatedAt?.toMillis?.() ?? Date.now(),
+        };
+      }
+      onUpdate(next);
+    },
+    () => {
+      // Resilient public catalog listener
+    }
+  );
+}
+
+export async function upsertAdminProductInventory(payload: {
+  productId: string;
+  stockStatus: ProductStockOverrideStatus;
+  stockCount: number;
+  salePriceUsd?: number;
+  restockNote?: string;
+}): Promise<boolean> {
+  const safeId = sanitizeId(payload.productId);
+  try {
+    const docData: Record<string, unknown> = {
+      productId: safeId,
+      stockStatus: payload.stockStatus,
+      stockCount: Math.max(0, Math.min(100000, Math.round(payload.stockCount))),
+      updatedAt: serverTimestamp(),
+    };
+    if (
+      typeof payload.salePriceUsd === 'number' &&
+      Number.isFinite(payload.salePriceUsd) &&
+      payload.salePriceUsd > 0
+    ) {
+      docData.salePriceUsd = Math.min(5000, Math.round(payload.salePriceUsd));
+    }
+    const cleanNote = payload.restockNote?.trim().slice(0, 160);
+    if (cleanNote) {
+      docData.restockNote = cleanNote;
+    }
+    await setDoc(doc(db, 'productInventory', safeId), docData);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function broadcastAdminProductAlert(
+  productId: string,
+  alertType: ProductAlertType,
+  updatedTargetPrice?: number
+): Promise<{ ok: boolean; notifiedCount: number }> {
+  try {
+    const snap = await getDocs(
+      query(
+        collectionGroup(db, 'alerts'),
+        where('productId', '==', productId),
+        limit(80)
+      )
+    );
+    let notifiedCount = 0;
+    await Promise.all(
+      snap.docs.map(async (d) => {
+        const patch: Record<string, unknown> = {
+          read: false,
+          alertType,
+          updatedAt: serverTimestamp(),
+        };
+        if (
+          typeof updatedTargetPrice === 'number' &&
+          Number.isFinite(updatedTargetPrice) &&
+          updatedTargetPrice > 0
+        ) {
+          patch.targetPrice = Math.round(updatedTargetPrice);
+        }
+        await updateDoc(d.ref, patch);
+        notifiedCount += 1;
+      })
+    );
+    return { ok: true, notifiedCount };
+  } catch {
+    return { ok: false, notifiedCount: 0 };
+  }
+}
+

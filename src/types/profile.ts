@@ -259,3 +259,40 @@ export interface ProductQuestion {
   createdAt: string;
   seeded?: boolean;
 }
+
+export type SupportTicketStatus = 'open' | 'in_progress' | 'resolved';
+
+export interface SupportTicketRecord {
+  id: string;
+  ownerId: string;
+  name: string;
+  email: string;
+  topic: string;
+  orderNumber?: string;
+  message: string;
+  status: SupportTicketStatus;
+  adminReply?: string;
+  createdAt: string;
+  createdAtMs: number;
+}
+
+export interface NewsletterSubscriberRecord {
+  id: string;
+  email: string;
+  source: 'support' | 'footer';
+  country?: string;
+  createdAt: string;
+  createdAtMs: number;
+}
+
+export type ProductStockOverrideStatus = 'in_stock' | 'low_stock' | 'out_of_stock';
+
+export interface ProductInventoryOverride {
+  productId: string;
+  stockStatus: ProductStockOverrideStatus;
+  stockCount: number;
+  salePriceUsd?: number;
+  restockNote?: string;
+  updatedAtMs: number;
+}
+

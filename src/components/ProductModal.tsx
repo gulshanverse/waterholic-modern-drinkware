@@ -218,7 +218,7 @@ export function ProductModal({
   onSubmitReview,
   onShowToast,
 }: ProductModalProps) {
-  const { user, cloudAlerts, signInWithGoogle } = useAuth();
+  const { user, cloudAlerts, inventoryMap, signInWithGoogle } = useAuth();
   const { formatPrice } = useCurrency();
   const [finishIdx, setFinishIdx] = useState(0);
   const [sizeIdx, setSizeIdx] = useState(0);
@@ -328,7 +328,13 @@ export function ProductModal({
 
   const activeFinish = product.finishes[finishIdx] ?? product.finishes[0];
   const activeSize = product.sizes[sizeIdx] ?? product.sizes[0];
-  const baseUnitPrice = product.price + (activeSize?.priceDelta ?? 0);
+  const liveInv = inventoryMap[product.id];
+  const isOutOfStock = liveInv?.stockStatus === 'out_of_stock';
+  const effectiveBaseProductPrice =
+    liveInv?.salePriceUsd && liveInv.salePriceUsd > 0
+      ? liveInv.salePriceUsd
+      : product.price;
+  const baseUnitPrice = effectiveBaseProductPrice + (activeSize?.priceDelta ?? 0);
   const unitPrice = subscribeEnabled
     ? Math.max(1, Math.round(baseUnitPrice * 0.85))
     : baseUnitPrice;
@@ -678,10 +684,15 @@ export function ProductModal({
 
                 <button
                   type="button"
+                  disabled={isOutOfStock}
                   className={`btn btn-primary modal-add-btn${modalJustAdded ? ' is-added' : ''}`}
                   onClick={handleAdd}
                 >
-                  {modalJustAdded ? 'Added to Bag ✓' : `Add to Bag · ${formatPrice(lineTotal)}`}
+                  {isOutOfStock
+                    ? 'Out of Stock — Enable Restock Alert Below'
+                    : modalJustAdded
+                      ? 'Added to Bag ✓'
+                      : `Add to Bag · ${formatPrice(lineTotal)}`}
                 </button>
 
                 <button
@@ -702,7 +713,20 @@ export function ProductModal({
                 </button>
               </div>
 
-              {onBuyNow && (
+              {liveInv && (liveInv.stockStatus !== 'in_stock' || liveInv.restockNote) && (
+                <div className={`pdp-live-stock-banner is-${liveInv.stockStatus}`}>
+                  <strong>
+                    {liveInv.stockStatus === 'out_of_stock'
+                      ? 'Temporarily Out of Stock'
+                      : liveInv.stockStatus === 'low_stock'
+                        ? `Low Stock · Only ${liveInv.stockCount} left`
+                        : `In Stock (${liveInv.stockCount} ready)`}
+                  </strong>
+                  {liveInv.restockNote && <span> · {liveInv.restockNote}</span>}
+                </div>
+              )}
+
+              {onBuyNow && !isOutOfStock && (
                 <button
                   type="button"
                   className="btn modal-buy-now-btn"

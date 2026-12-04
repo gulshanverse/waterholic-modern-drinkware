@@ -23867,3 +23867,246 @@ h4 {
     stroke-dashoffset: 0;
   }
 }
+
+/* ==========================================================================
+   Live Inventory Stock Pills, Sale Pricing & PDP Stock Banner
+   ========================================================================== */
+
+.stock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.stock-pill.is-in_stock {
+  background: rgba(13, 148, 136, 0.14);
+  color: #0f766e;
+  border: 1px solid rgba(13, 148, 136, 0.28);
+}
+
+.stock-pill.is-low_stock {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+  border: 1px solid rgba(217, 119, 6, 0.3);
+}
+
+.stock-pill.is-out_of_stock {
+  background: rgba(220, 38, 38, 0.12);
+  color: #b91c1c;
+  border: 1px solid rgba(220, 38, 38, 0.28);
+}
+
+[data-theme='dark'] .stock-pill.is-in_stock {
+  background: rgba(20, 184, 166, 0.18);
+  color: #5eead4;
+  border-color: rgba(45, 212, 191, 0.35);
+}
+
+[data-theme='dark'] .stock-pill.is-low_stock {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+[data-theme='dark'] .stock-pill.is-out_of_stock {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+.product-price-group {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.product-price-strike {
+  font-size: 0.85em;
+  color: var(--text-muted);
+  text-decoration: line-through;
+  font-weight: 500;
+}
+
+.pdp-live-stock-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--radius-card);
+  font-size: 0.84rem;
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, var(--surface));
+}
+
+.pdp-live-stock-banner.is-low_stock {
+  background: rgba(217, 119, 6, 0.1);
+  border-color: rgba(217, 119, 6, 0.32);
+  color: #92400e;
+}
+
+.pdp-live-stock-banner.is-out_of_stock {
+  background: rgba(220, 38, 38, 0.09);
+  border-color: rgba(220, 38, 38, 0.3);
+  color: #991b1b;
+}
+
+.pdp-live-stock-banner.is-in_stock {
+  background: rgba(13, 148, 136, 0.09);
+  border-color: rgba(13, 148, 136, 0.28);
+  color: #115e59;
+}
+
+[data-theme='dark'] .pdp-live-stock-banner.is-low_stock {
+  color: #fde68a;
+}
+
+[data-theme='dark'] .pdp-live-stock-banner.is-out_of_stock {
+  color: #fecaca;
+}
+
+[data-theme='dark'] .pdp-live-stock-banner.is-in_stock {
+  color: #99f6e4;
+}
+
+/* ==========================================================================
+   Support Ticket Cloud History
+   ========================================================================== */
+
+.support-my-tickets {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.support-my-tickets-title {
+  margin: 0 0 10px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.support-ticket-history {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.support-ticket-item {
+  padding: 12px 14px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.support-ticket-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.support-ticket-item p {
+  margin: 0;
+  font-size: 0.83rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+/* ==========================================================================
+   Admin Inventory & Alert Broadcast Controls
+   ========================================================================== */
+
+.admin-inventory-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-inventory-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-inventory-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.admin-inventory-grid input,
+.admin-inventory-grid select {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-primary);
+  font-size: 0.84rem;
+}
+
+.admin-inventory-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (max-width: 640px) {
+  .admin-inventory-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   Lazy-Loaded Section Skeleton Placeholder
+   ========================================================================== */
+
+.section-lazy-placeholder {
+  width: 100%;
+  min-height: 220px;
+  border-radius: var(--radius-card);
+  background: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.08) 0%,
+    rgba(148, 163, 184, 0.16) 50%,
+    rgba(148, 163, 184, 0.08) 100%
+  );
+  background-size: 200% 100%;
+  animation: lazyShimmer 1.6s ease-in-out infinite;
+  margin: 24px auto;
+}
+
+@keyframes lazyShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .section-lazy-placeholder {
+    animation: none;
+  }
+}
+

@@ -1,0 +1,18 @@
+{
+  "name": "Waterholic — Alpine-Grade Insulated Drinkware",
+  "short_name": "Waterholic",
+  "description": "Triple-insulated alpine drinkware with interactive 3D studio customization, live delivery estimates, and Glacier Elite rewards.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0284c7",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

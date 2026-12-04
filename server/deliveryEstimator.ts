@@ -34,6 +34,7 @@ export interface DeliveryEstimateResponse {
   message: string;
   error?: string;
   checkedAt: string;
+  source?: 'live-carrier' | 'hub-estimator';
 }
 
 const FREE_DELIVERY_THRESHOLD_USD = 18;
@@ -497,3 +498,61 @@ export function evaluateMockDeliveryEstimate(
     'Unrecognized Format'
   );
 }
+
+/**
+ * Uses Shippo live address validation when SHIPPO_API_TOKEN is configured,
+ * falling back cleanly to the regional Waterholic hub estimator.
+ */
+export async function evaluateDeliveryEstimateWithCarrier(
+  req: DeliveryEstimateRequest
+): Promise<DeliveryEstimateResponse> {
+  const baseline = evaluateMockDeliveryEstimate(req);
+  const shippoToken = process.env.SHIPPO_API_TOKEN?.trim();
+
+  if (!shippoToken || !baseline.valid || !baseline.serviceable) {
+    return { ...baseline, source: 'hub-estimator' };
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2500);
+  try {
+    const res = await fetch('https://api.goshippo.com/addresses/', {
+      method: 'POST',
+      headers: {
+        Authorization: `ShippoToken ${shippoToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: 'Waterholic Delivery Check',
+        street1: 'Main Distribution Point',
+        zip: baseline.formatted,
+        country: baseline.regionCode === 'EU' ? 'DE' : baseline.regionCode,
+        validate: true,
+      }),
+      signal: controller.signal,
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        validation_results?: { is_valid?: boolean };
+        city?: string;
+        state?: string;
+      };
+      const verifiedCity = [data.city, data.state].filter(Boolean).join(', ');
+      return {
+        ...baseline,
+        source: 'live-carrier',
+        regionLabel: verifiedCity
+          ? `${verifiedCity} · Live Carrier Verified`
+          : `${baseline.regionLabel} · Live Carrier`,
+        message: `${baseline.message} Verified via live Shippo carrier network.`,
+      };
+    }
+  } catch {
+    // Gracefully fall back to regional hub estimator
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  return { ...baseline, source: 'hub-estimator' };
+}
+

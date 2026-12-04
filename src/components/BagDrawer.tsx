@@ -828,6 +828,7 @@ export function BagDrawer({
           deliverySpeed,
           promoCode: appliedPromoCode,
           studentDiscountActive,
+          glacierFreeShipping: glacierStatus.currentTier.level >= 2,
           currencyCode: currency.currencyCode,
           localizedMultiplier: currency.rateFromUsd,
           paymentMeta,

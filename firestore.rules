@@ -56,7 +56,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'name', 'email', 'phone', 'university', 'country', 'preferredColor',
           'dailyGoalMl', 'memberSince', 'savedIds', 'studentDiscountActive',
-          'studentEmail', 'savedPincode', 'savedForLater', 'referralCode', 'referredByCode',
+          'studentEmail', 'savedPincode', 'savedForLater', 'savedAddresses', 'referralCode', 'referredByCode',
           'reminderEnabled', 'reminderIntervalMinutes', 'reminderStartHour', 'reminderEndHour',
           'streakFreezesRemaining', 'streakFreezeActiveDate',
           'createdAt', 'updatedAt'
@@ -82,6 +82,11 @@ service cloud.firestore {
           data.savedForLater is list
           && data.savedForLater.size() <= 30
           && (data.savedForLater.size() == 0 || data.savedForLater[0] is map)
+        ))
+        && (!('savedAddresses' in data) || (
+          data.savedAddresses is list
+          && data.savedAddresses.size() <= 15
+          && (data.savedAddresses.size() == 0 || data.savedAddresses[0] is map)
         ))
         && (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() <= 20 && data.referralCode.matches('^[A-Z0-9\\-]*$')))
         && (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 20 && data.referredByCode.matches('^[A-Z0-9\\-]*$')))
@@ -473,6 +478,47 @@ service cloud.firestore {
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 400))
         && data.status in ['new', 'quoted', 'approved']
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'email', 'topic', 'message', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'email', 'topic', 'orderNumber', 'message', 'status',
+          'adminReply', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.email is string && data.email.size() >= 4 && data.email.size() <= 180
+        && data.topic is string && data.topic.size() >= 2 && data.topic.size() <= 80
+        && (!('orderNumber' in data) || (data.orderNumber is string && data.orderNumber.size() <= 40))
+        && data.message is string && data.message.size() >= 5 && data.message.size() <= 1200
+        && data.status in ['open', 'in_progress', 'resolved']
+        && (!('adminReply' in data) || (data.adminReply is string && data.adminReply.size() <= 1000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNewsletterSubscriber(data) {
+      return data.keys().hasAll(['email', 'source', 'createdAt'])
+        && data.keys().hasOnly(['email', 'source', 'country', 'createdAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 180
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.source in ['support', 'footer']
+        && (!('country' in data) || (data.country is string && data.country.size() <= 8))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidProductInventory(data, productId) {
+      return data.keys().hasAll(['productId', 'stockStatus', 'stockCount', 'updatedAt'])
+        && data.keys().hasOnly(['productId', 'stockStatus', 'stockCount', 'salePriceUsd', 'restockNote', 'updatedAt'])
+        && data.productId is string && data.productId == productId && data.productId.size() >= 1 && data.productId.size() <= 64
+        && data.stockStatus in ['in_stock', 'low_stock', 'out_of_stock']
+        && data.stockCount is number && data.stockCount >= 0 && data.stockCount <= 100000
+        && (!('salePriceUsd' in data) || (data.salePriceUsd is number && data.salePriceUsd > 0 && data.salePriceUsd <= 5000))
+        && (!('restockNote' in data) || (data.restockNote is string && data.restockNote.size() <= 160))
         && data.updatedAt is timestamp;
     }
 
@@ -923,8 +969,70 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(quoteId);
     }
 
-    // Admin Collection-Group Access for Order Fulfillment Management
+    // Customer Support & Warranty Tickets
+    match /supportTickets/{ticketId} {
+      allow get: if isSignedIn() && isValidId(ticketId) && (
+        resource.data.ownerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.ownerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && incoming().status == 'open'
+        && !('adminReply' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isSignedIn() && incoming().ownerId == request.auth.uid) ||
+          (!isSignedIn() && incoming().ownerId == 'guest')
+        );
+
+      allow update: if isAdmin()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    // Newsletter Subscribers (Public Create, Admin-Only Read/List/Delete)
+    match /newsletterSubscribers/{subscriberId} {
+      allow get, list: if isAdmin();
+
+      allow create: if isValidId(subscriberId)
+        && isValidNewsletterSubscriber(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update, delete: if isAdmin() && isValidId(subscriberId);
+    }
+
+    // Live Product Inventory & Sale Price Overrides (Public Read, Admin Write)
+    match /productInventory/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if true;
+
+      allow create, update: if isAdmin()
+        && isValidId(productId)
+        && isValidProductInventory(incoming(), productId)
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // Admin Collection-Group Access for Order Fulfillment & Alert Broadcasts
     match /{path=**}/orders/{orderId} {
+      allow read: if isAdmin();
+      allow update: if isAdmin();
+    }
+
+    match /{path=**}/alerts/{alertId} {
       allow read: if isAdmin();
       allow update: if isAdmin();
     }
@@ -953,7 +1061,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'email', 'phone', 'university', 'country', 'preferredColor',
               'dailyGoalMl', 'savedIds', 'studentDiscountActive',
-              'studentEmail', 'savedPincode', 'savedForLater',
+              'studentEmail', 'savedPincode', 'savedForLater', 'savedAddresses',
               'referralCode', 'referredByCode',
               'reminderEnabled', 'reminderIntervalMinutes',
               'reminderStartHour', 'reminderEndHour',

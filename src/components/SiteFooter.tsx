@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { CATEGORIES, PRODUCTS, type CategoryId, type Product } from '../data/products';
 import type { ProfileTab } from './ProfileDrawer';
 import { useCurrency } from '../contexts/CurrencyContext';
+import { subscribeNewsletterInCloud } from '../services/firestoreCommerceSuite';
 
 export type FooterDocKey =
   | 'shipping'
@@ -141,7 +142,7 @@ const FOOTER_DOCS: Record<FooterDocKey, FooterDocContent> = {
     points: [
       {
         heading: 'Pricing & Promo Codes',
-        body: 'All prices are listed in USD. Promo codes (WATER10, CAMPUS15, HYDRATE20) apply cleanly at checkout; student 15% savings pair automatically when verified.',
+        body: 'Prices are automatically localized to your selected storefront region and currency. Promo codes (WATER10, CAMPUS15, GLACIER15, HYDRATE20, FREESHIP) apply cleanly at checkout; student 15% savings pair automatically when verified.',
       },
       {
         heading: 'Lifetime Warranty Scope',
@@ -254,6 +255,7 @@ export function SiteFooter({
     } catch {
       // Ignore storage quota errors
     }
+    void subscribeNewsletterInCloud(cleaned, 'footer', currency.code);
     onNewsletterJoined(cleaned);
   };
 
@@ -311,7 +313,7 @@ export function SiteFooter({
               i === 0
                 ? {
                     ...pt,
-                    body: `Prices are currently displayed for ${currency.countryName} in ${currency.currencyCode} (${currency.symbol.trim()}). You can switch your country anytime in your Member Profile. Promo codes (WATER10, CAMPUS15, FREESHIP) apply cleanly at checkout; student 15% savings pair automatically when verified.`,
+                    body: `Prices are currently displayed for ${currency.countryName} in ${currency.currencyCode} (${currency.symbol.trim()}). You can switch your country anytime in your Member Profile. Promo codes (WATER10, CAMPUS15, GLACIER15, HYDRATE20, FREESHIP) apply cleanly at checkout; student 15% savings pair automatically when verified.`,
                   }
                 : pt
             ),

@@ -1,5 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useAuth } from '../contexts/AuthContext';
 import { useCurrency } from '../contexts/CurrencyContext';
+import type { SupportTicketRecord } from '../types/profile';
+import {
+  submitSupportTicketInCloud,
+  subscribeNewsletterInCloud,
+  subscribeUserSupportTickets,
+} from '../services/firestoreCommerceSuite';
 
 interface SupportSectionProps {
   defaultEmail?: string;
@@ -22,7 +29,7 @@ const FAQS = [
   },
   {
     q: 'What is the shipping speed and return window?',
-    a: 'Orders over $60 qualify automatically for Free Express Shipping (2–4 business days). Unused gear can be returned or exchanged for another colour within 45 days at zero restocking fee.',
+    a: 'Orders over $18 qualify automatically for Free Express Shipping (2–4 business days). Unused gear can be returned or exchanged for another colour within 45 days at zero restocking fee.',
   },
   {
     q: 'How often should I replace water filter pitcher cartridges?',
@@ -35,33 +42,77 @@ export function SupportSection({
   defaultName = '',
   onNewsletterJoined,
 }: SupportSectionProps) {
-  const { formatPrice } = useCurrency();
+  const { user } = useAuth();
+  const { currency, formatPrice } = useCurrency();
   const [openFaq, setOpenFaq] = useState<number>(0);
   const [supportName, setSupportName] = useState(defaultName);
   const [supportEmail, setSupportEmail] = useState(defaultEmail);
+  const [supportOrderNumber, setSupportOrderNumber] = useState('');
   const [supportTopic, setSupportTopic] = useState('Lifetime Warranty Claim');
   const [supportMessage, setSupportMessage] = useState('');
+  const [supportSubmitting, setSupportSubmitting] = useState(false);
+  const [supportError, setSupportError] = useState<string | null>(null);
   const [ticketId, setTicketId] = useState<string | null>(null);
+  const [myTickets, setMyTickets] = useState<SupportTicketRecord[]>([]);
 
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterDone, setNewsletterDone] = useState(false);
+  const [newsletterBusy, setNewsletterBusy] = useState(false);
 
-  const handleSupportSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!supportName.trim() || !supportEmail.trim() || !supportMessage.trim()) {
+  useEffect(() => {
+    if (defaultName && !supportName) setSupportName(defaultName);
+    if (defaultEmail && !supportEmail) setSupportEmail(defaultEmail);
+  }, [defaultName, defaultEmail, supportName, supportEmail]);
+
+  useEffect(() => {
+    if (!user) {
+      setMyTickets([]);
       return;
     }
-    const id = `SUP-${Math.floor(1000 + Math.random() * 9000)}`;
-    setTicketId(id);
-    setSupportMessage('');
+    return subscribeUserSupportTickets(user.uid, setMyTickets);
+  }, [user]);
+
+  const handleSupportSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supportName.trim() || !supportEmail.trim() || supportMessage.trim().length < 5) {
+      setSupportError('Please fill in your name, email, and at least 5 characters describing your request.');
+      return;
+    }
+    setSupportError(null);
+    setSupportSubmitting(true);
+    try {
+      const result = await submitSupportTicketInCloud(user, {
+        name: supportName,
+        email: supportEmail,
+        topic: supportTopic,
+        orderNumber: supportOrderNumber || undefined,
+        message: supportMessage,
+      });
+      if (result.ok && result.ticketId) {
+        setTicketId(result.ticketId);
+        setSupportMessage('');
+        setSupportOrderNumber('');
+      } else {
+        setSupportError('Could not save your request right now. Please check your details and try again.');
+      }
+    } finally {
+      setSupportSubmitting(false);
+    }
   };
 
-  const handleNewsletter = (e: React.FormEvent) => {
+  const handleNewsletter = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newsletterEmail.trim() || !newsletterEmail.includes('@')) return;
-    setNewsletterDone(true);
-    onNewsletterJoined(newsletterEmail.trim());
-    setNewsletterEmail('');
+    const cleaned = newsletterEmail.trim();
+    if (!cleaned || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) return;
+    setNewsletterBusy(true);
+    try {
+      await subscribeNewsletterInCloud(cleaned, 'support', currency.code);
+      setNewsletterDone(true);
+      onNewsletterJoined(cleaned);
+      setNewsletterEmail('');
+    } finally {
+      setNewsletterBusy(false);
+    }
   };
 
   return (
@@ -120,9 +171,9 @@ export function SupportSection({
                 <div className="receipt-check" aria-hidden="true">
                   ✓
                 </div>
-                <h4>Request #{ticketId} Received</h4>
+                <h4>Ticket {ticketId} Saved</h4>
                 <p>
-                  Our Waterholic hydration specialists will reply to{' '}
+                  Logged to Waterholic Care &amp; Warranty. Our specialists will reply to{' '}
                   <strong>{supportEmail}</strong> within 1 business day.
                 </p>
                 <button
@@ -134,14 +185,14 @@ export function SupportSection({
                 </button>
               </div>
             ) : (
-              <form className="checkout-form" onSubmit={handleSupportSubmit}>
+              <form className="checkout-form" onSubmit={(e) => void handleSupportSubmit(e)}>
                 <div className="form-field">
                   <label htmlFor="sup-name">Your Name</label>
                   <input
                     id="sup-name"
                     type="text"
                     required
-                    placeholder="Alex Mercer"
+                    placeholder="Your full name"
                     value={supportName}
                     onChange={(e) => setSupportName(e.target.value)}
                   />
@@ -152,7 +203,7 @@ export function SupportSection({
                     id="sup-email"
                     type="email"
                     required
-                    placeholder="alex@example.com"
+                    placeholder="you@domain.com"
                     value={supportEmail}
                     onChange={(e) => setSupportEmail(e.target.value)}
                   />
@@ -172,20 +223,68 @@ export function SupportSection({
                   </select>
                 </div>
                 <div className="form-field">
+                  <label htmlFor="sup-order">Order Number (optional)</label>
+                  <input
+                    id="sup-order"
+                    type="text"
+                    placeholder="e.g. WH-4821"
+                    value={supportOrderNumber}
+                    onChange={(e) => setSupportOrderNumber(e.target.value)}
+                  />
+                </div>
+                <div className="form-field">
                   <label htmlFor="sup-msg">How can we help?</label>
                   <textarea
                     id="sup-msg"
                     rows={3}
                     required
-                    placeholder="Include your Order #WH-... if applicable."
+                    minLength={5}
+                    placeholder="Describe your warranty claim, order question, or product inquiry..."
                     value={supportMessage}
                     onChange={(e) => setSupportMessage(e.target.value)}
                   />
                 </div>
-                <button type="submit" className="btn btn-primary btn-full">
-                  Submit Request
+                {supportError && (
+                  <p className="footer-newsletter-error" role="alert">
+                    {supportError}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-full"
+                  disabled={supportSubmitting}
+                >
+                  {supportSubmitting ? 'Saving Ticket...' : 'Submit Request'}
                 </button>
               </form>
+            )}
+
+            {user && myTickets.length > 0 && (
+              <div className="support-my-tickets" aria-label="Your recent support tickets">
+                <h4 className="support-my-tickets-title">
+                  Your Support Tickets ({myTickets.length})
+                </h4>
+                <div className="support-ticket-history">
+                  {myTickets.slice(0, 3).map((t) => (
+                    <div key={t.id} className="support-ticket-item">
+                      <div className="support-ticket-item-top">
+                        <strong>{t.topic}</strong>
+                        <span className={`bulk-status-badge is-${t.status === 'resolved' ? 'approved' : t.status === 'in_progress' ? 'quoted' : 'new'}`}>
+                          {t.status.replace('_', ' ')}
+                        </span>
+                      </div>
+                      <p className="profile-muted">
+                        {t.id} · {t.createdAt}
+                      </p>
+                      {t.adminReply && (
+                        <div className="admin-existing-answer">
+                          <strong>Waterholic Care:</strong> {t.adminReply}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
         </div>
@@ -210,7 +309,7 @@ export function SupportSection({
               </div>
             </div>
           ) : (
-            <form className="student-perk-form" onSubmit={handleNewsletter}>
+            <form className="student-perk-form" onSubmit={(e) => void handleNewsletter(e)}>
               <div className="student-input-row">
                 <input
                   type="email"
@@ -221,8 +320,12 @@ export function SupportSection({
                   value={newsletterEmail}
                   onChange={(e) => setNewsletterEmail(e.target.value)}
                 />
-                <button type="submit" className="btn btn-primary">
-                  Subscribe
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={newsletterBusy}
+                >
+                  {newsletterBusy ? 'Joining...' : 'Subscribe'}
                 </button>
               </div>
             </form>
@@ -232,3 +335,4 @@ export function SupportSection({
     </section>
   );
 }
+
