@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import gsap from 'gsap';
 import { useAuth } from '../contexts/AuthContext';
 import { useCurrency } from '../contexts/CurrencyContext';
 import type { SupportTicketRecord } from '../types/profile';
@@ -36,6 +37,150 @@ const FAQS = [
     a: 'Each activated coconut-carbon cartridge filters up to 150 L (roughly 2 months of daily dorm or home drinking). Replacement 4-packs are always stocked under Filters & Purifiers.',
   },
 ];
+
+interface FaqAccordionItemProps {
+  index: number;
+  question: string;
+  answer: string;
+  isOpen: boolean;
+  onToggle: () => void;
+}
+
+function FaqAccordionItem({
+  index,
+  question,
+  answer,
+  isOpen,
+  onToggle,
+}: FaqAccordionItemProps) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLParagraphElement | null>(null);
+  const hasMountedRef = useRef(false);
+
+  useEffect(() => {
+    const panel = panelRef.current;
+    const content = contentRef.current;
+    if (!panel || !content) return;
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    gsap.killTweensOf([panel, content]);
+
+    if (!hasMountedRef.current || prefersReduced) {
+      hasMountedRef.current = true;
+      if (isOpen) {
+        gsap.set(panel, {
+          display: 'block',
+          height: 'auto',
+          overflow: 'visible',
+        });
+        gsap.set(content, { opacity: 1, y: 0 });
+      } else {
+        gsap.set(panel, {
+          display: 'none',
+          height: 0,
+          overflow: 'hidden',
+        });
+        gsap.set(content, { opacity: 0, y: -6 });
+      }
+      return;
+    }
+
+    if (isOpen) {
+      const startHeight =
+        panel.style.display === 'none' ? 0 : panel.offsetHeight;
+      gsap.set(panel, {
+        display: 'block',
+        overflow: 'hidden',
+        height: startHeight,
+      });
+      const targetHeight = panel.scrollHeight;
+
+      gsap.to(panel, {
+        height: targetHeight,
+        duration: 0.34,
+        ease: 'power2.out',
+        onComplete: () => {
+          gsap.set(panel, { height: 'auto', overflow: 'visible' });
+        },
+      });
+      gsap.fromTo(
+        content,
+        { opacity: 0, y: -7 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.3,
+          delay: 0.04,
+          ease: 'power2.out',
+          clearProps: 'transform',
+        }
+      );
+    } else {
+      const currentHeight = panel.offsetHeight;
+      gsap.set(panel, {
+        height: currentHeight,
+        overflow: 'hidden',
+      });
+      gsap.to(content, {
+        opacity: 0,
+        y: -5,
+        duration: 0.18,
+        ease: 'power2.in',
+      });
+      gsap.to(panel, {
+        height: 0,
+        duration: 0.26,
+        ease: 'power2.inOut',
+        onComplete: () => {
+          gsap.set(panel, { display: 'none' });
+        },
+      });
+    }
+
+    return () => {
+      gsap.killTweensOf([panel, content]);
+    };
+  }, [isOpen]);
+
+  const triggerId = `faq-trigger-${index}`;
+  const panelId = `faq-panel-${index}`;
+
+  return (
+    <div
+      className={`faq-item${isOpen ? ' is-open' : ''}`}
+      data-testid={`faq-item-${index}`}
+    >
+      <button
+        id={triggerId}
+        type="button"
+        className="faq-trigger"
+        aria-expanded={isOpen}
+        aria-controls={panelId}
+        onClick={onToggle}
+      >
+        <span>{question}</span>
+        <span className="faq-icon" aria-hidden="true">
+          {isOpen ? '−' : '+'}
+        </span>
+      </button>
+      <div
+        id={panelId}
+        ref={panelRef}
+        role="region"
+        aria-labelledby={triggerId}
+        aria-hidden={!isOpen}
+        className="faq-answer-panel"
+      >
+        <p ref={contentRef} className="faq-answer">
+          {answer}
+        </p>
+      </div>
+    </div>
+  );
+}
 
 export function SupportSection({
   defaultEmail = '',
@@ -144,20 +289,14 @@ export function SupportSection({
                     ? `Orders over ${formatPrice(18)} qualify automatically for Free Express Shipping (2–4 business days). Unused gear can be returned or exchanged for another colour within 45 days at zero restocking fee.`
                     : item.a;
                 return (
-                  <div key={item.q} className="faq-item">
-                    <button
-                      type="button"
-                      className="faq-trigger"
-                      aria-expanded={isOpen}
-                      onClick={() => setOpenFaq(isOpen ? -1 : idx)}
-                    >
-                      <span>{item.q}</span>
-                      <span className="faq-icon" aria-hidden="true">
-                        {isOpen ? '−' : '+'}
-                      </span>
-                    </button>
-                    {isOpen && <p className="faq-answer">{answerText}</p>}
-                  </div>
+                  <FaqAccordionItem
+                    key={item.q}
+                    index={idx}
+                    question={item.q}
+                    answer={answerText}
+                    isOpen={isOpen}
+                    onToggle={() => setOpenFaq(isOpen ? -1 : idx)}
+                  />
                 );
               })}
             </div>

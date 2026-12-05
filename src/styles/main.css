@@ -6095,6 +6095,11 @@ a {
   background: var(--bg);
   border: 1px solid var(--border);
   overflow: hidden;
+  transition: border-color 220ms var(--ease-out), box-shadow 220ms var(--ease-out);
+}
+
+.faq-item.is-open {
+  border-color: var(--border-strong);
 }
 
 .faq-trigger {
@@ -6118,13 +6123,24 @@ a {
   line-height: 1;
   color: var(--accent);
   flex-shrink: 0;
+  transition: transform 240ms var(--ease-out);
+}
+
+.faq-item.is-open .faq-icon {
+  transform: rotate(180deg);
+}
+
+.faq-answer-panel {
+  will-change: height;
 }
 
 .faq-answer {
+  margin: 0;
   padding: 0 18px 16px;
   font-size: 14.5px;
   color: var(--text-secondary);
   line-height: 1.55;
+  will-change: transform, opacity;
 }
 
 .support-form-card {
