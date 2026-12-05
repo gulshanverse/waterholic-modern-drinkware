@@ -19,7 +19,16 @@ import {
 import { BottleColorImage } from './BottleColorImage';
 import { CatalogGridSkeleton } from './ShimmerSkeletons';
 import { HydrationProgressRing } from './HydrationProgressRing';
-import { ArrowUpDown, Box, Check, ChevronDown, Plus, ScanLine } from 'lucide-react';
+import {
+  ArrowUpDown,
+  BadgeCheck,
+  Box,
+  Check,
+  ChevronDown,
+  Plus,
+  ScanLine,
+  Star,
+} from 'lucide-react';
 import {
   triggerAddToBagHaptic,
   triggerFlyToBagAnimation,
@@ -923,25 +932,58 @@ function ProductCard({
               </AnimatePresence>
             </div>
           </div>
-
-          <div className="product-rating" aria-label={`Rated ${product.rating} out of 5`}>
-            <span className="rating-star" aria-hidden="true">
-              ★
-            </span>
-            <span className="tabular-nums">{product.rating.toFixed(1)}</span>
-            <span className="rating-count tabular-nums">({product.reviews})</span>
-          </div>
         </div>
 
-        <div className="product-card-footer">
-          <div className="product-price-group tabular-nums">
-            <span className="product-price">{formatPrice(unitPrice)}</span>
-            {unitPrice < standardUnitPrice && (
-              <span className="product-price-strike">
-                {formatPrice(standardUnitPrice)}
+        <div className="product-card-footer product-card-footer--with-trust">
+          <div className="product-price-trust-row">
+            <div className="product-price-group tabular-nums">
+              <span className="product-price">{formatPrice(unitPrice)}</span>
+              {unitPrice < standardUnitPrice && (
+                <span className="product-price-strike">
+                  {formatPrice(standardUnitPrice)}
+                </span>
+              )}
+            </div>
+
+            <div
+              className="product-trust-cluster"
+              data-testid={`product-trust-${product.id}`}
+            >
+              <div
+                className="product-stars-inline"
+                aria-label={`Rated ${product.rating.toFixed(1)} out of 5 from ${product.reviews} verified buyer reviews`}
+              >
+                <span className="product-stars-icons" aria-hidden="true">
+                  {[1, 2, 3, 4, 5].map((starIdx) => {
+                    const filled = product.rating >= starIdx - 0.25;
+                    return (
+                      <Star
+                        key={starIdx}
+                        size={12}
+                        strokeWidth={2}
+                        className={`product-star-svg${filled ? ' is-filled' : ''}`}
+                      />
+                    );
+                  })}
+                </span>
+                <span className="product-stars-score tabular-nums">
+                  {product.rating.toFixed(1)}
+                </span>
+                <span className="rating-count tabular-nums">
+                  ({product.reviews})
+                </span>
+              </div>
+
+              <span
+                className="verified-buyer-badge"
+                title="Ratings verified from confirmed Waterholic purchases"
+              >
+                <BadgeCheck size={12} strokeWidth={2.3} aria-hidden="true" />
+                <span>Verified Buyer</span>
               </span>
-            )}
+            </div>
           </div>
+
           <div className="product-card-actions">
             <motion.button
               type="button"

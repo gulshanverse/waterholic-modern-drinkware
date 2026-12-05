@@ -2537,6 +2537,13 @@ export default function App() {
   }, []);
 
   const handleMobileNavSelect = useCallback((dest: MobileNavDestination) => {
+    if (dest === 'scan') {
+      setDrawerOpen(false);
+      setProfileDrawerOpen(false);
+      setArPreviewTarget(null);
+      setArScannerOpen(true);
+      return;
+    }
     setMobileNavDest(dest);
     if (dest === 'home') {
       setDrawerOpen(false);
@@ -4872,16 +4879,18 @@ export default function App() {
       {/* Sticky Mobile App-Style Bottom Navigation Bar */}
       <MobileBottomNav
         activeDestination={
-          drawerOpen
-            ? 'bag'
-            : profileDrawerOpen
-              ? profileInitialTab === 'orders'
-                ? 'orders'
-                : 'profile'
-              : mobileNavDest
+          arScannerOpen
+            ? 'scan'
+            : drawerOpen
+              ? 'bag'
+              : profileDrawerOpen
+                ? profileInitialTab === 'orders'
+                  ? 'orders'
+                  : 'profile'
+                : mobileNavDest
         }
         bagCount={totalQty}
-        hidden={Boolean(activeModal || liveSearchOpen || compareModalOpen)}
+        hidden={Boolean(activeModal || liveSearchOpen || compareModalOpen || arScannerOpen)}
         onSelect={handleMobileNavSelect}
       />
     </CurrencyProvider>

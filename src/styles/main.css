@@ -21288,12 +21288,12 @@ h4 {
     bottom: 0;
     z-index: 68;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     background: var(--glass-bg);
     backdrop-filter: blur(18px);
     -webkit-backdrop-filter: blur(18px);
     border-top: 1px solid var(--border-strong);
-    padding: 4px 6px max(6px, env(safe-area-inset-bottom, 6px));
+    padding: 4px 4px max(6px, env(safe-area-inset-bottom, 6px));
   }
 
   .mobile-bottom-nav-btn {
@@ -21318,11 +21318,24 @@ h4 {
     background: var(--surface);
   }
 
+  .mobile-bottom-nav-btn--scan {
+    color: var(--accent);
+  }
+
   .mobile-bottom-nav-icon-wrap {
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+
+  .mobile-bottom-nav-icon-wrap--scan {
+    width: 34px;
+    height: 26px;
+    border-radius: var(--radius-pill);
+    background: rgba(2, 132, 199, 0.14);
+    border: 1px solid rgba(2, 132, 199, 0.28);
+    color: var(--accent);
   }
 
   .mobile-bottom-nav-badge {
@@ -21343,9 +21356,10 @@ h4 {
   }
 
   .mobile-bottom-nav-label {
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 600;
     letter-spacing: 0.01em;
+    white-space: nowrap;
   }
 
   /* Mobile Sticky Buy Bar inside ProductModal */
@@ -24109,4 +24123,181 @@ h4 {
     animation: none;
   }
 }
+
+/* ==========================================================================
+   ProfileDrawer Empty Saved (Wishlist) Illustration State
+   ========================================================================== */
+
+.profile-empty-box--wishlist {
+  padding: 36px 22px 32px;
+  gap: 18px;
+}
+
+.wishlist-empty-illustration {
+  width: 172px;
+  height: 138px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+}
+
+.wishlist-empty-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.wishlist-empty-heart {
+  transform-origin: 120px 48px;
+  animation: wishlistHeartFloat 3.4s ease-in-out infinite;
+}
+
+.wishlist-empty-heart-bg {
+  fill: var(--bg);
+  stroke: rgba(244, 63, 94, 0.32);
+  stroke-width: 1.8;
+  filter: drop-shadow(0 6px 14px rgba(244, 63, 94, 0.16));
+}
+
+.wishlist-empty-heart-icon {
+  fill: #f43f5e;
+}
+
+[data-theme='dark'] .wishlist-empty-heart-bg {
+  fill: var(--surface-2, #182230);
+  stroke: rgba(251, 113, 133, 0.42);
+}
+
+[data-theme='dark'] .wishlist-empty-heart-icon {
+  fill: #fb7185;
+}
+
+.wishlist-empty-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.wishlist-empty-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.wishlist-empty-cta {
+  min-height: 44px;
+  padding: 0 22px;
+  margin-top: 2px;
+}
+
+@keyframes wishlistHeartFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wishlist-empty-heart {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   Catalog Card Price + Star Rating + Verified Buyer Trust Cluster
+   ========================================================================== */
+
+.product-card-footer--with-trust {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 11px;
+}
+
+.product-price-trust-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.product-trust-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.product-stars-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.product-stars-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.5px;
+}
+
+.product-star-svg {
+  color: var(--border);
+  fill: transparent;
+}
+
+.product-star-svg.is-filled {
+  color: #f59e0b;
+  fill: #f59e0b;
+}
+
+.product-stars-score {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.verified-buyer-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2.5px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.25;
+  white-space: nowrap;
+  color: #0f766e;
+  background: rgba(13, 148, 136, 0.11);
+  border: 1px solid rgba(13, 148, 136, 0.25);
+}
+
+[data-theme='dark'] .verified-buyer-badge {
+  color: #5eead4;
+  background: rgba(20, 184, 166, 0.16);
+  border-color: rgba(45, 212, 191, 0.32);
+}
+
+.product-card-footer--with-trust .product-card-actions {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  width: 100%;
+}
+
+.product-card-footer--with-trust .btn-card-primary {
+  width: 100%;
+}
+
+
 

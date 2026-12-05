@@ -1,8 +1,9 @@
-import { Home, Package, ShoppingBag, Store, User } from 'lucide-react';
+import { Home, Package, QrCode, ShoppingBag, Store, User } from 'lucide-react';
 
 export type MobileNavDestination =
   | 'home'
   | 'shop'
+  | 'scan'
   | 'bag'
   | 'orders'
   | 'profile';
@@ -25,11 +26,20 @@ export function MobileBottomNav({
   const items: Array<{
     id: MobileNavDestination;
     label: string;
+    ariaLabel?: string;
     icon: typeof Home;
     badge?: number;
+    isAction?: boolean;
   }> = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'shop', label: 'Shop', icon: Store },
+    {
+      id: 'scan',
+      label: 'Scan',
+      ariaLabel: 'Scan physical product QR code',
+      icon: QrCode,
+      isAction: true,
+    },
     { id: 'bag', label: 'Bag', icon: ShoppingBag, badge: bagCount },
     { id: 'orders', label: 'Orders', icon: Package },
     { id: 'profile', label: 'Profile', icon: User },
@@ -48,12 +58,16 @@ export function MobileBottomNav({
           <button
             key={item.id}
             type="button"
-            className={`mobile-bottom-nav-btn${isActive ? ' is-active' : ''}`}
+            data-testid={`mobile-nav-${item.id}-btn`}
+            className={`mobile-bottom-nav-btn${item.isAction ? ' mobile-bottom-nav-btn--scan' : ''}${isActive ? ' is-active' : ''}`}
+            aria-label={item.ariaLabel}
             aria-current={isActive ? 'page' : undefined}
             onClick={() => onSelect(item.id)}
           >
-            <span className="mobile-bottom-nav-icon-wrap">
-              <Icon size={20} strokeWidth={isActive ? 2.2 : 1.8} aria-hidden="true" />
+            <span
+              className={`mobile-bottom-nav-icon-wrap${item.isAction ? ' mobile-bottom-nav-icon-wrap--scan' : ''}`}
+            >
+              <Icon size={item.isAction ? 19 : 20} strokeWidth={isActive || item.isAction ? 2.2 : 1.8} aria-hidden="true" />
               {typeof item.badge === 'number' && item.badge > 0 && (
                 <span className="mobile-bottom-nav-badge tabular-nums">
                   {item.badge > 99 ? '99+' : item.badge}

@@ -1545,19 +1545,170 @@ export function ProfileDrawer({
           {activeTab === 'wishlist' && (
             <div className="profile-stack">
               {savedProducts.length === 0 ? (
-                <div className="profile-empty-box">
-                  <p>
-                    Tap the heart icon on any of our {PRODUCTS.length} water
-                    products to save favourites here for quick comparison or
-                    checkout.
-                  </p>
-                  <a
-                    href="#catalog"
-                    className="btn btn-primary btn-sm"
-                    onClick={onClose}
+                <div
+                  className="profile-empty-box profile-empty-box--wishlist"
+                  data-testid="wishlist-empty-state"
+                >
+                  <div
+                    className="wishlist-empty-illustration"
+                    aria-hidden="true"
+                  >
+                    <svg
+                      viewBox="0 0 180 144"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      className="wishlist-empty-svg"
+                    >
+                      <defs>
+                        <linearGradient
+                          id="whEmptyBg"
+                          x1="28"
+                          y1="14"
+                          x2="152"
+                          y2="132"
+                          gradientUnits="userSpaceOnUse"
+                        >
+                          <stop offset="0%" stopColor="currentColor" stopOpacity="0.14" />
+                          <stop offset="100%" stopColor="currentColor" stopOpacity="0.03" />
+                        </linearGradient>
+                        <linearGradient
+                          id="whBottleFill"
+                          x1="68"
+                          y1="32"
+                          x2="112"
+                          y2="122"
+                          gradientUnits="userSpaceOnUse"
+                        >
+                          <stop offset="0%" stopColor="currentColor" stopOpacity="0.22" />
+                          <stop offset="100%" stopColor="currentColor" stopOpacity="0.08" />
+                        </linearGradient>
+                      </defs>
+
+                      {/* Soft circular glacier backdrop */}
+                      <circle cx="90" cy="74" r="56" fill="url(#whEmptyBg)" />
+
+                      {/* Subtle alpine mountain ridge behind bottle */}
+                      <path
+                        d="M36 108L60 78L76 95L102 64L124 89L144 108"
+                        stroke="currentColor"
+                        strokeOpacity="0.22"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+
+                      {/* Ground shadow */}
+                      <ellipse
+                        cx="88"
+                        cy="122"
+                        rx="30"
+                        ry="5.5"
+                        fill="currentColor"
+                        fillOpacity="0.12"
+                      />
+
+                      {/* Insulated Waterholic bottle body */}
+                      <rect
+                        x="72"
+                        y="26"
+                        width="32"
+                        height="11"
+                        rx="4"
+                        fill="currentColor"
+                        fillOpacity="0.26"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                      />
+                      <path
+                        d="M78 26V21.5C78 18.46 80.46 16 83.5 16H92.5C95.54 16 98 18.46 98 21.5V26"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M68 50C68 42.5 72.5 38 77 37H99C103.5 38 108 42.5 108 50V111C108 115.97 103.97 120 99 120H77C72.03 120 68 115.97 68 111V50Z"
+                        fill="url(#whBottleFill)"
+                        stroke="currentColor"
+                        strokeWidth="2.3"
+                        strokeLinejoin="round"
+                      />
+                      {/* Glossy specular highlight on bottle */}
+                      <path
+                        d="M76 54V104"
+                        stroke="currentColor"
+                        strokeOpacity="0.35"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                      />
+                      {/* Minimal water wave emblem on bottle */}
+                      <path
+                        d="M79 80C82 77 85 77 88 80C91 83 94 83 97 80"
+                        stroke="currentColor"
+                        strokeOpacity="0.6"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                      />
+
+                      {/* Floating heart badge */}
+                      <g className="wishlist-empty-heart">
+                        <circle
+                          cx="120"
+                          cy="48"
+                          r="17"
+                          className="wishlist-empty-heart-bg"
+                        />
+                        <path
+                          d="M120 55.6L118.85 54.55C114.75 50.83 112 48.34 112 45.3C112 42.81 113.95 40.86 116.44 40.86C117.85 40.86 119.2 41.52 120 42.55C120.8 41.52 122.15 40.86 123.56 40.86C126.05 40.86 128 42.81 128 45.3C128 48.34 125.25 50.83 121.15 54.56L120 55.6Z"
+                          className="wishlist-empty-heart-icon"
+                        />
+                      </g>
+
+                      {/* Decorative water droplets & sparkle */}
+                      <path
+                        d="M47 46C47 46 42.5 51.5 42.5 54.5C42.5 57 44.5 59 47 59C49.5 59 51.5 57 51.5 54.5C51.5 51.5 47 46 47 46Z"
+                        fill="currentColor"
+                        fillOpacity="0.22"
+                        stroke="currentColor"
+                        strokeOpacity="0.55"
+                        strokeWidth="1.6"
+                      />
+                      <circle cx="138" cy="78" r="3" fill="currentColor" fillOpacity="0.28" />
+                      <circle cx="52" cy="74" r="2.2" fill="currentColor" fillOpacity="0.24" />
+                    </svg>
+                  </div>
+
+                  <div className="wishlist-empty-copy">
+                    <h3 className="wishlist-empty-title">
+                      Your saved lineup is empty
+                    </h3>
+                    <p>
+                      Tap the heart icon on any of our {PRODUCTS.length} bottles,
+                      tumblers, or purifiers to build your personal shortlist for
+                      quick comparison or checkout.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="btn btn-primary wishlist-empty-cta"
+                    data-testid="wishlist-browse-catalog-btn"
+                    onClick={() => {
+                      onClose();
+                      window.requestAnimationFrame(() => {
+                        const catalogEl = document.getElementById('catalog');
+                        if (catalogEl) {
+                          catalogEl.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'start',
+                          });
+                        } else {
+                          window.location.hash = 'catalog';
+                        }
+                      });
+                    }}
                   >
                     Browse Catalog
-                  </a>
+                  </button>
                 </div>
               ) : (
                 savedProducts.map((product) => {
