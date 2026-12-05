@@ -1006,6 +1006,20 @@
       },
       "required": ["productId", "stockStatus", "stockCount", "updatedAt"]
     },
+    "SharedWishlistDoc": {
+      "title": "Public Shared Wishlist Snapshot",
+      "description": "Publicly direct-gettable wishlist snapshot for sharing saved Waterholic products via deep links.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "productIds": { "type": "array", "description": "Bounded list of product IDs (1-40 items)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "title", "productIds", "createdAt", "updatedAt"]
+    },
     "AdminDoc": {
       "title": "Admin Role Document",
       "description": "Server-managed admin membership lookup document.",
@@ -1106,6 +1120,10 @@
     "/productInventory/{productId}": {
       "schema": { "$ref": "#/entities/ProductInventoryDoc" },
       "description": "Publicly readable live inventory status and price overrides managed by admins."
+    },
+    "/sharedWishlists/{shareId}": {
+      "schema": { "$ref": "#/entities/SharedWishlistDoc" },
+      "description": "Non-enumerable public shared wishlist snapshots accessible by direct shareId deep link."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminDoc" },

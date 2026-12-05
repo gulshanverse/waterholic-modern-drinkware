@@ -31,7 +31,33 @@ import {
   normalizeCountryCode,
   type CountryCode,
 } from '../utils/currency';
-import { AlertTriangle, ArrowRight, ClipboardList, Cloud, Download, Gift, Globe, LogIn, LogOut, RotateCcw, ShieldCheck, Snowflake, Trash2, Truck } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  ClipboardList,
+  Cloud,
+  Copy,
+  Download,
+  ExternalLink,
+  Gift,
+  Globe,
+  Link2,
+  Loader2,
+  LogIn,
+  LogOut,
+  RotateCcw,
+  Share2,
+  ShieldCheck,
+  Snowflake,
+  Trash2,
+  Truck,
+} from 'lucide-react';
+import {
+  generateWishlistShareLink,
+  type GeneratedWishlistShareResult,
+} from '../services/firestoreCommerceSuite';
+import type { SharedWishlistPayload } from './SharedWishlistModal';
 import {
   triggerAddToBagHaptic,
   triggerHeartBurstAnimation,
@@ -105,6 +131,7 @@ interface ProfileDrawerProps {
   ) => Promise<void> | void;
   pendingReferralCode?: string | null;
   onShowToast?: (message: string) => void;
+  onPreviewSharedWishlist?: (payload: SharedWishlistPayload) => void;
   onOpenAdminDashboard?: () => void;
 }
 
@@ -137,6 +164,7 @@ export function ProfileDrawer({
   onRequestOrderReturn,
   pendingReferralCode,
   onShowToast,
+  onPreviewSharedWishlist,
   onOpenAdminDashboard,
 }: ProfileDrawerProps) {
   const {
@@ -233,6 +261,108 @@ export function ProfileDrawer({
   }, [profile, editingProfile]);
 
   const savedProducts = PRODUCTS.filter((p) => savedIds.has(p.id));
+  const savedIdsSignature = useMemo(
+    () => Array.from(savedIds).sort().join(','),
+    [savedIds]
+  );
+  const [wishlistShareBusy, setWishlistShareBusy] = useState(false);
+  const [wishlistShareResult, setWishlistShareResult] =
+    useState<GeneratedWishlistShareResult | null>(null);
+  const [wishlistLinkCopied, setWishlistLinkCopied] = useState(false);
+  const [wishlistShareError, setWishlistShareError] = useState<string | null>(
+    null
+  );
+  const wishlistCopyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setWishlistShareResult(null);
+    setWishlistLinkCopied(false);
+    setWishlistShareError(null);
+  }, [savedIdsSignature]);
+
+  useEffect(() => {
+    return () => {
+      if (wishlistCopyTimerRef.current !== null) {
+        window.clearTimeout(wishlistCopyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const copyWishlistUrl = async (url: string) => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(url);
+      }
+      setWishlistLinkCopied(true);
+      if (wishlistCopyTimerRef.current !== null) {
+        window.clearTimeout(wishlistCopyTimerRef.current);
+      }
+      wishlistCopyTimerRef.current = window.setTimeout(() => {
+        setWishlistLinkCopied(false);
+        wishlistCopyTimerRef.current = null;
+      }, 2400);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleShareWishlist = async () => {
+    if (savedProducts.length === 0 || wishlistShareBusy) return;
+    setWishlistShareBusy(true);
+    setWishlistShareError(null);
+    try {
+      const displayName =
+        profile.name && profile.name !== 'Guest'
+          ? profile.name
+          : user?.displayName || 'Waterholic Friend';
+      const firstImage = savedProducts[0]?.image;
+      const previewImageUrl =
+        firstImage && /^https?:\/\//.test(firstImage) ? firstImage : undefined;
+
+      const result = await generateWishlistShareLink({
+        user,
+        ownerName: displayName,
+        productIds: savedProducts.map((p) => p.id),
+        previewImageUrl,
+      });
+      setWishlistShareResult(result);
+      const copied = await copyWishlistUrl(result.url);
+      onShowToast?.(
+        copied
+          ? 'Public wishlist link generated & copied to clipboard!'
+          : 'Public wishlist link ready to share!'
+      );
+    } catch {
+      setWishlistShareError(
+        'Could not generate a shareable link right now. Please try again.'
+      );
+    } finally {
+      setWishlistShareBusy(false);
+    }
+  };
+
+  const handleNativeShareWishlist = async () => {
+    if (!wishlistShareResult) return;
+    const displayName =
+      profile.name && profile.name !== 'Guest'
+        ? profile.name
+        : user?.displayName || 'Waterholic Friend';
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `${displayName}'s Waterholic Wishlist`,
+          text: `Check out my ${savedProducts.length} saved Waterholic picks!`,
+          url: wishlistShareResult.url,
+        });
+        return;
+      } catch {
+        // User dismissed native share sheet or unsupported; fall back to copy
+      }
+    }
+    await copyWishlistUrl(wishlistShareResult.url);
+    onShowToast?.('Wishlist link copied to clipboard!');
+  };
   const hydrationPct = Math.min(
     100,
     Math.round((hydration.consumedMl / Math.max(500, profile.dailyGoalMl)) * 100)
@@ -1711,7 +1841,140 @@ export function ProfileDrawer({
                   </button>
                 </div>
               ) : (
-                savedProducts.map((product) => {
+                <>
+                  <div className="wishlist-share-bar">
+                    <div className="wishlist-share-bar-meta">
+                      <strong>
+                        {savedProducts.length} Saved{' '}
+                        {savedProducts.length === 1 ? 'Product' : 'Products'}
+                      </strong>
+                      <span>Share a public link with friends or family</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm wishlist-share-trigger-btn"
+                      data-testid="share-wishlist-btn"
+                      disabled={wishlistShareBusy}
+                      onClick={() => void handleShareWishlist()}
+                    >
+                      {wishlistShareBusy ? (
+                        <>
+                          <Loader2 size={14} className="spin" aria-hidden="true" />
+                          <span>Generating...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Share2 size={14} aria-hidden="true" />
+                          <span>Share Wishlist</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {wishlistShareError && (
+                    <p className="wishlist-share-error" role="alert">
+                      {wishlistShareError}
+                    </p>
+                  )}
+
+                  {wishlistShareResult && (
+                    <div
+                      className="wishlist-share-link-card"
+                      data-testid="wishlist-share-link-card"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      <div className="wishlist-share-link-head">
+                        <span className="wishlist-share-link-badge">
+                          <Link2 size={13} aria-hidden="true" />
+                          <span>
+                            {wishlistShareResult.provider ===
+                            'firebase_dynamic_links'
+                              ? 'Firebase Dynamic Link Ready'
+                              : wishlistShareResult.isCloudBacked
+                                ? 'Public Firebase Link Ready'
+                                : 'Public Share Link Ready'}
+                          </span>
+                        </span>
+                        {onPreviewSharedWishlist && (
+                          <button
+                            type="button"
+                            className="wishlist-share-preview-link"
+                            onClick={() => {
+                              const displayName =
+                                profile.name && profile.name !== 'Guest'
+                                  ? profile.name
+                                  : user?.displayName || 'Waterholic Friend';
+                              onPreviewSharedWishlist({
+                                ownerName: displayName,
+                                title: `${displayName}'s Waterholic Wishlist`,
+                                products: savedProducts,
+                                isCloudBacked: wishlistShareResult.isCloudBacked,
+                              });
+                            }}
+                          >
+                            <span>Preview</span>
+                            <ExternalLink size={12} aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="wishlist-share-url-row">
+                        <input
+                          type="text"
+                          readOnly
+                          value={wishlistShareResult.url}
+                          aria-label="Shareable public wishlist URL"
+                          className="wishlist-share-url-input"
+                          onFocus={(e) => e.currentTarget.select()}
+                        />
+                        <button
+                          type="button"
+                          className={`btn btn-sm wishlist-share-copy-btn${wishlistLinkCopied ? ' is-copied' : ''}`}
+                          data-testid="wishlist-copy-url-btn"
+                          onClick={() => {
+                            void copyWishlistUrl(wishlistShareResult.url).then(
+                              (ok) => {
+                                if (ok) {
+                                  onShowToast?.('Wishlist link copied!');
+                                }
+                              }
+                            );
+                          }}
+                        >
+                          {wishlistLinkCopied ? (
+                            <>
+                              <Check size={14} aria-hidden="true" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy size={14} aria-hidden="true" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      <div className="wishlist-share-link-foot">
+                        <span>
+                          Anyone with this link can view &amp; shop your{' '}
+                          {savedProducts.length} saved{' '}
+                          {savedProducts.length === 1 ? 'item' : 'items'}.
+                        </span>
+                        <button
+                          type="button"
+                          className="wishlist-share-native-btn"
+                          onClick={() => void handleNativeShareWishlist()}
+                        >
+                          <Share2 size={12} aria-hidden="true" />
+                          <span>Send</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {savedProducts.map((product) => {
                   const defaultFinish = product.finishes[0];
                   const defaultSize =
                     product.sizes.find((s) => s.priceDelta === 0) ??
@@ -1783,7 +2046,8 @@ export function ProfileDrawer({
                       </div>
                     </div>
                   );
-                })
+                })}
+                </>
               )}
             </div>
           )}

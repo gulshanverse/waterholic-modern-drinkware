@@ -291,6 +291,92 @@ async function startServer() {
     }
   });
 
+  // 4.84b. Public Wishlist Deep-Link / Firebase Dynamic Links Shortener
+  app.post('/api/wishlist/dynamic-link', async (req, res) => {
+    try {
+      const { targetUrl, title, description, imageUrl } = req.body ?? {};
+      if (typeof targetUrl !== 'string' || !/^https?:\/\/.+/.test(targetUrl.trim())) {
+        res.status(400).json({ ok: false, error: 'A valid HTTP(S) targetUrl is required.' });
+        return;
+      }
+      const cleanUrl = targetUrl.trim().slice(0, 1200);
+      const cleanTitle =
+        typeof title === 'string' && title.trim()
+          ? title.trim().slice(0, 100)
+          : 'Waterholic Shared Wishlist';
+      const cleanDescription =
+        typeof description === 'string' && description.trim()
+          ? description.trim().slice(0, 220)
+          : 'Explore my curated Waterholic insulated drinkware lineup.';
+      const cleanImage =
+        typeof imageUrl === 'string' && /^https?:\/\/.+/.test(imageUrl.trim())
+          ? imageUrl.trim().slice(0, 600)
+          : undefined;
+
+      const fdlDomain = process.env.FIREBASE_DYNAMIC_LINKS_DOMAIN?.trim().replace(/\/+$/, '');
+      const fdlApiKey = process.env.FIREBASE_WEB_API_KEY?.trim();
+
+      if (fdlDomain && fdlApiKey) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 3000);
+        try {
+          const fdlRes = await fetch(
+            `https://firebasedynamiclinks.googleapis.com/v1/shortLinks?key=${encodeURIComponent(fdlApiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: controller.signal,
+              body: JSON.stringify({
+                dynamicLinkInfo: {
+                  domainUriPrefix: fdlDomain.startsWith('http')
+                    ? fdlDomain
+                    : `https://${fdlDomain}`,
+                  link: cleanUrl,
+                  socialMetaTagInfo: {
+                    socialTitle: cleanTitle,
+                    socialDescription: cleanDescription,
+                    ...(cleanImage ? { socialImageLink: cleanImage } : {}),
+                  },
+                },
+                suffix: { option: 'SHORT' },
+              }),
+            }
+          );
+          if (fdlRes.ok) {
+            const fdlData = (await fdlRes.json()) as {
+              shortLink?: string;
+              previewLink?: string;
+            };
+            if (fdlData.shortLink) {
+              res.json({
+                ok: true,
+                shortLink: fdlData.shortLink,
+                previewLink: fdlData.previewLink ?? null,
+                provider: 'firebase_dynamic_links',
+              });
+              return;
+            }
+          }
+        } catch {
+          // Fall back seamlessly to direct Firestore public deep link
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+
+      res.json({
+        ok: true,
+        shortLink: cleanUrl,
+        previewLink: null,
+        provider: 'firestore_deep_link',
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to generate wishlist link.';
+      res.status(500).json({ ok: false, error: message });
+    }
+  });
+
   // 4.85. PIN Code Delivery & Local Hub / Live Carrier Availability Estimator API
   app.post('/api/delivery/estimate', async (req, res) => {
     try {

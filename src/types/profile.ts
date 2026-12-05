@@ -296,3 +296,14 @@ export interface ProductInventoryOverride {
   updatedAtMs: number;
 }
 
+export interface SharedWishlistRecord {
+  id: string;
+  ownerId: string;
+  ownerName: string;
+  title: string;
+  productIds: string[];
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+

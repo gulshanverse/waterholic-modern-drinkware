@@ -522,6 +522,17 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSharedWishlist(data) {
+      return data.keys().hasAll(['ownerId', 'ownerName', 'title', 'productIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'ownerName', 'title', 'productIds', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.productIds is list && data.productIds.size() >= 1 && data.productIds.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Admins Collection (Server-Managed RBAC)
     match /admins/{adminId} {
       allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
@@ -1024,6 +1035,32 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // Public Shared Wishlists (Direct-Get by Share ID, Verified-Owner Write, Non-Enumerable)
+    match /sharedWishlists/{shareId} {
+      allow get: if isValidId(shareId);
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(shareId)
+        && isValidSharedWishlist(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(shareId)
+        && isValidSharedWishlist(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(shareId) && (
+        (isVerifiedUser() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
     }
 
     // Admin Collection-Group Access for Order Fulfillment & Alert Broadcasts

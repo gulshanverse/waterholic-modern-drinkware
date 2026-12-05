@@ -30,6 +30,7 @@ import type {
   ProductStockOverrideStatus,
   ReferralLeaderboardEntry,
   ReplenishmentSubscription,
+  SharedWishlistRecord,
   SubscriptionCadenceDays,
   SubscriptionStatus,
   SupportTicketRecord,
@@ -1350,4 +1351,177 @@ export async function broadcastAdminProductAlert(
     return { ok: false, notifiedCount: 0 };
   }
 }
+
+// ============================================================================
+// 12. PUBLIC SHARED WISHLISTS & DEEP / DYNAMIC LINK GENERATION
+// ============================================================================
+
+export async function publishSharedWishlistInCloud(
+  user: User,
+  ownerName: string,
+  productIds: string[]
+): Promise<{ ok: boolean; shareId: string | null }> {
+  const uniqueIds = Array.from(
+    new Set(
+      productIds
+        .map((id) => id.trim())
+        .filter((id) => /^[a-zA-Z0-9_-]{1,64}$/.test(id))
+    )
+  ).slice(0, 40);
+
+  if (uniqueIds.length === 0) {
+    return { ok: false, shareId: null };
+  }
+
+  const safeOwnerName =
+    (ownerName.trim() || user.displayName?.trim() || 'Waterholic Member').slice(0, 80);
+  const shareId = sanitizeId(`wl_${user.uid.slice(0, 14)}`);
+  const docRef = doc(db, 'sharedWishlists', shareId);
+  const title = `${safeOwnerName}'s Waterholic Wishlist`.slice(0, 100);
+
+  try {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      await updateDoc(docRef, {
+        ownerName: safeOwnerName,
+        title,
+        productIds: uniqueIds,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        ownerId: user.uid,
+        ownerName: safeOwnerName,
+        title,
+        productIds: uniqueIds,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return { ok: true, shareId };
+  } catch (error) {
+    try {
+      handleFirestoreError(error, OperationType.WRITE, `sharedWishlists/${shareId}`);
+    } catch {
+      // Handled gracefully
+    }
+    return { ok: false, shareId: null };
+  }
+}
+
+export async function getSharedWishlistFromCloud(
+  shareId: string
+): Promise<SharedWishlistRecord | null> {
+  const safeId = sanitizeId(shareId);
+  if (!safeId) return null;
+  try {
+    const snap = await getDoc(doc(db, 'sharedWishlists', safeId));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    const rawIds = Array.isArray(data.productIds)
+      ? data.productIds.map((v) => String(v)).filter(Boolean).slice(0, 40)
+      : [];
+    if (rawIds.length === 0) return null;
+    return {
+      id: snap.id,
+      ownerId: String(data.ownerId ?? ''),
+      ownerName: String(data.ownerName ?? 'A Waterholic Friend'),
+      title: String(data.title ?? 'Waterholic Shared Wishlist'),
+      productIds: rawIds,
+      createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
+      updatedAtMs: data.updatedAt?.toMillis?.() ?? Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface GeneratedWishlistShareResult {
+  url: string;
+  shareId: string | null;
+  provider: 'firebase_dynamic_links' | 'firestore_deep_link' | 'direct_link';
+  isCloudBacked: boolean;
+}
+
+export async function generateWishlistShareLink(params: {
+  user: User | null;
+  ownerName: string;
+  productIds: string[];
+  previewImageUrl?: string;
+}): Promise<GeneratedWishlistShareResult> {
+  const uniqueIds = Array.from(
+    new Set(
+      params.productIds
+        .map((id) => id.trim())
+        .filter((id) => /^[a-zA-Z0-9_-]{1,64}$/.test(id))
+    )
+  ).slice(0, 40);
+
+  const safeName =
+    (params.ownerName.trim() || params.user?.displayName?.trim() || 'Waterholic Friend').slice(
+      0,
+      60
+    );
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://waterholic.app';
+
+  let shareId: string | null = null;
+  let isCloudBacked = false;
+
+  if (params.user && uniqueIds.length > 0) {
+    const published = await publishSharedWishlistInCloud(
+      params.user,
+      safeName,
+      uniqueIds
+    );
+    if (published.ok && published.shareId) {
+      shareId = published.shareId;
+      isCloudBacked = true;
+    }
+  }
+
+  const targetUrl = shareId
+    ? `${origin}/?wishlist=${encodeURIComponent(shareId)}`
+    : `${origin}/?wishlistIds=${encodeURIComponent(uniqueIds.slice(0, 20).join(','))}&from=${encodeURIComponent(safeName)}`;
+
+  try {
+    const res = await fetch('/api/wishlist/dynamic-link', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        targetUrl,
+        title: `${safeName}'s Waterholic Wishlist`,
+        description: `Explore ${uniqueIds.length} curated Waterholic hydration pick${uniqueIds.length === 1 ? '' : 's'}.`,
+        imageUrl: params.previewImageUrl,
+      }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        ok?: boolean;
+        shortLink?: string;
+        provider?: 'firebase_dynamic_links' | 'firestore_deep_link';
+      };
+      if (data.ok && data.shortLink) {
+        return {
+          url: data.shortLink,
+          shareId,
+          provider: data.provider ?? (isCloudBacked ? 'firestore_deep_link' : 'direct_link'),
+          isCloudBacked,
+        };
+      }
+    }
+  } catch {
+    // Graceful fallback to direct URL
+  }
+
+  return {
+    url: targetUrl,
+    shareId,
+    provider: isCloudBacked ? 'firestore_deep_link' : 'direct_link',
+    isCloudBacked,
+  };
+}
+
 

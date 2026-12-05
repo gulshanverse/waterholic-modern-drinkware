@@ -57,7 +57,14 @@ import {
   MobileBottomNav,
   type MobileNavDestination,
 } from './components/MobileBottomNav';
-import { triggerTransactionalEmail } from './services/firestoreCommerceSuite';
+import {
+  getSharedWishlistFromCloud,
+  triggerTransactionalEmail,
+} from './services/firestoreCommerceSuite';
+import {
+  SharedWishlistModal,
+  type SharedWishlistPayload,
+} from './components/SharedWishlistModal';
 
 const BottleStudio3D = lazy(() =>
   import('./components/BottleStudio3D').then((m) => ({
@@ -502,6 +509,10 @@ export default function App() {
 
   const [notificationsOpen, setNotificationsOpen] = useState<boolean>(false);
   const [adminDashboardOpen, setAdminDashboardOpen] = useState<boolean>(false);
+  const [sharedWishlistOpen, setSharedWishlistOpen] = useState<boolean>(false);
+  const [sharedWishlistLoading, setSharedWishlistLoading] = useState<boolean>(false);
+  const [sharedWishlistData, setSharedWishlistData] =
+    useState<SharedWishlistPayload | null>(null);
   const notifWrapRef = useRef<HTMLDivElement | null>(null);
 
   const {
@@ -2001,6 +2012,50 @@ export default function App() {
     });
   }, []);
 
+  const handleSaveAllToWishlist = useCallback(
+    (productIds: string[]) => {
+      let addedCount = 0;
+      setSavedIds((prev) => {
+        const next = new Set(prev);
+        for (const id of productIds) {
+          if (!next.has(id)) {
+            next.add(id);
+            addedCount += 1;
+          }
+        }
+        return next;
+      });
+      showToast(
+        addedCount > 0
+          ? `Saved ${addedCount} ${addedCount === 1 ? 'item' : 'items'} to your wishlist!`
+          : 'All items are already in your Saved wishlist.'
+      );
+    },
+    [showToast]
+  );
+
+  const handleCloseSharedWishlist = useCallback(() => {
+    setSharedWishlistOpen(false);
+    setSharedWishlistLoading(false);
+    if (typeof window !== 'undefined') {
+      try {
+        const url = new URL(window.location.href);
+        if (
+          url.searchParams.has('wishlist') ||
+          url.searchParams.has('wishlistIds') ||
+          url.searchParams.has('from')
+        ) {
+          url.searchParams.delete('wishlist');
+          url.searchParams.delete('wishlistIds');
+          url.searchParams.delete('from');
+          window.history.replaceState({}, '', url.toString());
+        }
+      } catch {
+        // Ignore history restrictions
+      }
+    }
+  }, []);
+
   const handleOpenQuickView = useCallback(
     (product: Product, finishId?: string) => {
       setActiveModal({ product, finishId });
@@ -2102,6 +2157,50 @@ export default function App() {
           `Referral invite ${normalizedRef} captured! Redeem it in Refer & Earn for 15% off.`
         );
       }
+    }
+
+    const sharedWishlistId = params.get('wishlist')?.trim();
+    const rawWishlistIds = params.get('wishlistIds')?.trim();
+    if (sharedWishlistId) {
+      setSharedWishlistOpen(true);
+      setSharedWishlistLoading(true);
+      void getSharedWishlistFromCloud(sharedWishlistId).then((record) => {
+        setSharedWishlistLoading(false);
+        if (!record) {
+          setSharedWishlistData({
+            ownerName: 'Waterholic Friend',
+            title: 'Shared Wishlist Not Found',
+            products: [],
+            isCloudBacked: true,
+          });
+          return;
+        }
+        const idSet = new Set(record.productIds);
+        const matchedProducts = PRODUCTS.filter((p) => idSet.has(p.id));
+        setSharedWishlistData({
+          ownerName: record.ownerName,
+          title: record.title,
+          products: matchedProducts,
+          isCloudBacked: true,
+        });
+      });
+    } else if (rawWishlistIds) {
+      const ids = rawWishlistIds
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean)
+        .slice(0, 40);
+      const idSet = new Set(ids);
+      const matchedProducts = PRODUCTS.filter((p) => idSet.has(p.id));
+      const senderName =
+        (params.get('from')?.trim() || 'Waterholic Friend').slice(0, 60);
+      setSharedWishlistData({
+        ownerName: senderName,
+        title: `${senderName}'s Waterholic Wishlist`,
+        products: matchedProducts,
+        isCloudBacked: false,
+      });
+      setSharedWishlistOpen(true);
     }
 
     const sharedProductId = params.get('product');
@@ -4636,10 +4735,28 @@ export default function App() {
         onRequestOrderReturn={handleRequestOrderReturn}
         pendingReferralCode={pendingReferralCode}
         onShowToast={showToast}
+        onPreviewSharedWishlist={(payload) => {
+          setProfileDrawerOpen(false);
+          setSharedWishlistData(payload);
+          setSharedWishlistLoading(false);
+          setSharedWishlistOpen(true);
+        }}
         onOpenAdminDashboard={() => {
           setProfileDrawerOpen(false);
           setAdminDashboardOpen(true);
         }}
+      />
+
+      {/* Shared Public Wishlist Viewer Modal (Opened via Dynamic / Deep Link or Preview) */}
+      <SharedWishlistModal
+        open={sharedWishlistOpen}
+        loading={sharedWishlistLoading}
+        data={sharedWishlistData}
+        savedIds={savedIds}
+        onClose={handleCloseSharedWishlist}
+        onQuickViewProduct={(product) => handleOpenQuickView(product)}
+        onAddToBag={handleAddCatalogProduct}
+        onSaveAllToWishlist={handleSaveAllToWishlist}
       />
 
       {/* Admin Launch Dashboard (RBAC-Restricted, Lazy-Loaded) */}
