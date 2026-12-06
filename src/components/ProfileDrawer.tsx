@@ -19,6 +19,7 @@ import {
 } from './ShareHydrationModal';
 import { MilestoneBadgesPanel } from './MilestoneBadgesPanel';
 import { WeeklyHydrationChart } from './WeeklyHydrationChart';
+import { SpendingAnalyticsChart } from './SpendingAnalyticsChart';
 import { HydrationMap } from './HydrationMap';
 import {
   evaluateMilestones,
@@ -934,6 +935,22 @@ export function ProfileDrawer({
                   todayKey={hydration.dateKey}
                   todayConsumedMl={hydration.consumedMl}
                   dailyGoalMl={profile.dailyGoalMl}
+                />
+              )}
+
+              {/* Spending Analytics (Monthly Order Spend & Total Volume Purchased, Recharts) */}
+              {open && (
+                <SpendingAnalyticsChart
+                  orders={orders}
+                  onOpenOrders={() => setActiveTab('orders')}
+                  onBrowseCatalog={() => {
+                    onClose();
+                    window.requestAnimationFrame(() => {
+                      document
+                        .getElementById('catalog')
+                        ?.scrollIntoView({ behavior: 'smooth' });
+                    });
+                  }}
                 />
               )}
 
