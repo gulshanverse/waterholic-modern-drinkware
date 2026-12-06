@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import {
   Check,
   PackagePlus,
   Sparkles,
+  Tag,
   TrendingUp,
 } from 'lucide-react';
 import { PRODUCTS, type Product } from '../data/products';
@@ -10,7 +11,14 @@ import type { AddToBagPayload } from './CatalogSection';
 import { BottleColorImage } from './BottleColorImage';
 import { useAuth } from '../contexts/AuthContext';
 import { useCurrency } from '../contexts/CurrencyContext';
-import { getFrequentlyBoughtTogetherDetailed } from '../utils/commerceLaunch';
+import {
+  computeBundleDiscount,
+  getFrequentlyBoughtTogetherDetailed,
+} from '../utils/commerceLaunch';
+import {
+  triggerAddToBagHaptic,
+  triggerFlyToBagAnimation,
+} from '../utils/hapticFeedback';
 
 interface FrequentlyBoughtTogetherProps {
   product: Product;
@@ -19,6 +27,11 @@ interface FrequentlyBoughtTogetherProps {
   unitPrice: number;
   onAddBundleToBag: (items: AddToBagPayload[]) => void;
   onSelectProduct: (product: Product) => void;
+}
+
+function applyBundleDiscountUsd(rawUsd: number, discountPct: number): number {
+  if (discountPct <= 0) return rawUsd;
+  return Math.max(0.5, Math.round(rawUsd * (1 - discountPct / 100) * 100) / 100);
 }
 
 export function FrequentlyBoughtTogether({
@@ -93,12 +106,38 @@ export function FrequentlyBoughtTogether({
     return map;
   }, [companionEntries]);
 
-  const selectedTotal = useMemo(() => {
-    return allBundleProducts.reduce((sum, item) => {
-      if (!selectedIds.has(item.id)) return sum;
-      return sum + (item.id === product.id ? unitPrice : item.price);
-    }, 0);
-  }, [allBundleProducts, selectedIds, product.id, unitPrice]);
+  const { discountPct, nextTierCount, nextTierPct } = useMemo(
+    () => computeBundleDiscount(selectedIds.size),
+    [selectedIds.size]
+  );
+
+  const { regularTotal, discountedTotal, savingsAmount } = useMemo(() => {
+    let regular = 0;
+    let discounted = 0;
+    for (const item of allBundleProducts) {
+      if (!selectedIds.has(item.id)) continue;
+      const defaultSize =
+        item.id === product.id
+          ? null
+          : item.sizes.find((s) => s.priceDelta === 0) ?? item.sizes[0];
+      const rawPrice =
+        item.id === product.id
+          ? unitPrice
+          : item.price + (defaultSize?.priceDelta ?? 0);
+      regular += rawPrice;
+      discounted += applyBundleDiscountUsd(rawPrice, discountPct);
+    }
+    const cleanDiscounted = Math.round(discounted * 100) / 100;
+    const cleanSavings = Math.max(
+      0,
+      Math.round((regular - cleanDiscounted) * 100) / 100
+    );
+    return {
+      regularTotal: regular,
+      discountedTotal: cleanDiscounted,
+      savingsAmount: cleanSavings,
+    };
+  }, [allBundleProducts, selectedIds, product.id, unitPrice, discountPct]);
 
   const toggleItem = (id: string) => {
     setSelectedIds((prev) => {
@@ -118,7 +157,7 @@ export function FrequentlyBoughtTogether({
     setBundleAdded(false);
   };
 
-  const handleAddBundle = () => {
+  const handleAddBundle = (e: MouseEvent<HTMLButtonElement>) => {
     const activeFinish =
       product.finishes.find((f) => f.id === activeFinishId) ??
       product.finishes[0];
@@ -133,24 +172,27 @@ export function FrequentlyBoughtTogether({
           product,
           finish: activeFinish,
           sizeLabel: activeSizeLabel,
-          unitPrice,
+          unitPrice: applyBundleDiscountUsd(unitPrice, discountPct),
           qty: 1,
         });
       } else {
         const defaultFinish = item.finishes[0];
         const defaultSize =
           item.sizes.find((s) => s.priceDelta === 0) ?? item.sizes[0];
+        const rawCompanionPrice = item.price + (defaultSize?.priceDelta ?? 0);
         payloads.push({
           product: item,
           finish: defaultFinish,
           sizeLabel: defaultSize?.label ?? item.capacity,
-          unitPrice: item.price + (defaultSize?.priceDelta ?? 0),
+          unitPrice: applyBundleDiscountUsd(rawCompanionPrice, discountPct),
           qty: 1,
         });
       }
     }
 
     if (payloads.length === 0) return;
+    triggerAddToBagHaptic(e.currentTarget);
+    triggerFlyToBagAnimation(e.currentTarget);
     onAddBundleToBag(payloads);
     setBundleAdded(true);
 
@@ -167,11 +209,13 @@ export function FrequentlyBoughtTogether({
   if (companionEntries.length === 0) return null;
 
   const allSelected = selectedIds.size === allBundleProducts.length;
+  const isBundleActive = discountPct > 0;
 
   return (
     <section
       className="pdp-fbt-box"
       aria-label="Frequently bought together"
+      data-testid="pdp-fbt-section"
     >
       <div className="pdp-block-head">
         <span className="pdp-block-title">
@@ -179,15 +223,23 @@ export function FrequentlyBoughtTogether({
           Frequently Bought Together
         </span>
         <div className="pdp-fbt-head-meta">
+          <span
+            className={`pdp-fbt-discount-chip${isBundleActive ? ' is-unlocked' : ''}`}
+            data-testid="pdp-fbt-discount-chip"
+          >
+            <Tag size={10} aria-hidden="true" />
+            <span>
+              {isBundleActive
+                ? `Bundle & Save ${discountPct}%`
+                : 'Bundle 2+ to Save up to 15%'}
+            </span>
+          </span>
           {hasLiveCloudSignal && (
             <span className="pdp-fbt-live-chip">
               <TrendingUp size={11} aria-hidden="true" />
               <span>Live Pairings</span>
             </span>
           )}
-          <span className="pdp-block-hint tabular-nums">
-            {selectedIds.size} of {allBundleProducts.length} selected
-          </span>
           {!allSelected && (
             <button
               type="button"
@@ -226,6 +278,14 @@ export function FrequentlyBoughtTogether({
             </div>
           );
         })}
+        {isBundleActive && (
+          <div className="pdp-fbt-strip-node pdp-fbt-strip-eq">
+            <span className="pdp-fbt-plus">=</span>
+            <span className="pdp-fbt-strip-save tabular-nums">
+              -{discountPct}%
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Interactive Checkbox List */}
@@ -234,7 +294,16 @@ export function FrequentlyBoughtTogether({
           const checked = selectedIds.has(item.id);
           const isCurrent = item.id === product.id;
           const companionMeta = companionById.get(item.id);
-          const displayPrice = isCurrent ? unitPrice : item.price;
+          const defaultSize = isCurrent
+            ? null
+            : item.sizes.find((s) => s.priceDelta === 0) ?? item.sizes[0];
+          const regularPrice = isCurrent
+            ? unitPrice
+            : item.price + (defaultSize?.priceDelta ?? 0);
+          const bundleItemPrice =
+            checked && isBundleActive
+              ? applyBundleDiscountUsd(regularPrice, discountPct)
+              : regularPrice;
           const finishForImg = isCurrent
             ? product.finishes.find((f) => f.id === activeFinishId) ??
               product.finishes[0]
@@ -294,27 +363,56 @@ export function FrequentlyBoughtTogether({
                 </span>
               </div>
 
-              <span className="pdp-fbt-price tabular-nums">
-                {formatPrice(displayPrice)}
-              </span>
+              <div className="pdp-fbt-price-stack tabular-nums">
+                {checked && isBundleActive && bundleItemPrice < regularPrice && (
+                  <span className="pdp-fbt-price-orig">
+                    {formatPrice(regularPrice)}
+                  </span>
+                )}
+                <span className="pdp-fbt-price">
+                  {formatPrice(bundleItemPrice)}
+                </span>
+              </div>
             </div>
           );
         })}
       </div>
 
-      {/* Total & Single-Click Bundle Add Action */}
+      {/* Total, Bundle Savings & Compact Add Bundle to Bag Discount CTA */}
       <div className="pdp-fbt-footer">
         <div className="pdp-fbt-total">
           <span>
             Bundle Total ({selectedIds.size}{' '}
             {selectedIds.size === 1 ? 'item' : 'items'})
           </span>
-          <strong className="tabular-nums">{formatPrice(selectedTotal)}</strong>
+          <div className="pdp-fbt-total-prices tabular-nums">
+            <strong data-testid="pdp-fbt-bundle-total">
+              {formatPrice(discountedTotal)}
+            </strong>
+            {isBundleActive && savingsAmount > 0 && (
+              <>
+                <span className="pdp-fbt-total-orig">
+                  {formatPrice(regularTotal)}
+                </span>
+                <span className="pdp-fbt-savings-tag">
+                  Save {formatPrice(savingsAmount)}
+                </span>
+              </>
+            )}
+          </div>
+          {nextTierCount && nextTierPct && (
+            <span className="pdp-fbt-upsell-nudge">
+              {selectedIds.size === 1
+                ? `Add 1 accessory to unlock ${nextTierPct}% bundle savings`
+                : `Add 1 more item to unlock ${nextTierPct}% off`}
+            </span>
+          )}
         </div>
 
         <button
           type="button"
           className="btn btn-primary pdp-fbt-add-btn"
+          data-testid="pdp-fbt-add-bundle-btn"
           onClick={handleAddBundle}
         >
           {bundleAdded ? (
@@ -322,11 +420,15 @@ export function FrequentlyBoughtTogether({
               <Check size={14} aria-hidden="true" />
               <span>Added Bundle to Bag</span>
             </>
+          ) : isBundleActive ? (
+            <>
+              <span>Add Bundle to Bag</span>
+              <span className="pdp-fbt-btn-badge tabular-nums">
+                -{discountPct}%
+              </span>
+            </>
           ) : (
-            <span>
-              Add {selectedIds.size}{' '}
-              {selectedIds.size === 1 ? 'Item' : 'Selected'} to Bag
-            </span>
+            <span>Add 1 Item to Bag</span>
           )}
         </button>
       </div>

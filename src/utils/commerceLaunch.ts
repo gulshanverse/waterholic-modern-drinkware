@@ -437,6 +437,22 @@ function classifyAccessoryRole(item: Product): string {
   return 'Popular Pairing';
 }
 
+export interface BundleDiscountTier {
+  discountPct: number;
+  nextTierCount: number | null;
+  nextTierPct: number | null;
+}
+
+export function computeBundleDiscount(selectedCount: number): BundleDiscountTier {
+  if (selectedCount >= 3) {
+    return { discountPct: 15, nextTierCount: null, nextTierPct: null };
+  }
+  if (selectedCount === 2) {
+    return { discountPct: 10, nextTierCount: 3, nextTierPct: 15 };
+  }
+  return { discountPct: 0, nextTierCount: 2, nextTierPct: 10 };
+}
+
 export function getFrequentlyBoughtTogetherDetailed(
   product: Product,
   allProducts: Product[],
@@ -460,18 +476,18 @@ export function getFrequentlyBoughtTogetherDetailed(
     }
   }
 
-  // 2. For vessels (bottles, tumblers, carafes, packs, filters), surface Spare Lid + Boot Guard + Cleaning Kit
+  // 2. For vessels (bottles, tumblers, carafes, packs, filters), spotlight Protective Boot + Cleaning Kit + Spare Lid
   const accessorySlots: Array<(p: Product) => boolean> =
     product.category === 'accessories'
       ? [
           (p) => p.category === 'bottles',
-          (p) => p.category === 'tumblers',
+          (p) => p.category === 'accessories' && p.variety === 'Protective Boots',
           (p) => p.category === 'accessories' && p.variety === 'Cleaning Care',
         ]
       : [
-          (p) => p.category === 'accessories' && p.variety === 'Replacement Lids',
           (p) => p.category === 'accessories' && p.variety === 'Protective Boots',
           (p) => p.category === 'accessories' && p.variety === 'Cleaning Care',
+          (p) => p.category === 'accessories' && p.variety === 'Replacement Lids',
         ];
 
   for (const matcher of accessorySlots) {

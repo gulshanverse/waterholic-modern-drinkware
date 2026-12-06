@@ -1968,7 +1968,11 @@ export default function App() {
           const key = `${payload.product.id}__${payload.finish.id}__${payload.sizeLabel}`;
           const idx = next.findIndex((item) => item.key === key);
           if (idx >= 0) {
-            next[idx] = { ...next[idx], qty: Math.min(99, next[idx].qty + payload.qty) };
+            next[idx] = {
+              ...next[idx],
+              price: Math.min(next[idx].price, payload.unitPrice),
+              qty: Math.min(99, next[idx].qty + payload.qty),
+            };
           } else {
             next.push({
               key,
@@ -1988,7 +1992,13 @@ export default function App() {
         }
         return next;
       });
-      showToast(`Added ${bundlePayloads.length} bundle items to your bag`);
+      const discountPct =
+        bundlePayloads.length >= 3 ? 15 : bundlePayloads.length === 2 ? 10 : 0;
+      showToast(
+        discountPct > 0
+          ? `Added ${bundlePayloads.length}-item bundle to your bag (${discountPct}% bundle discount applied)`
+          : `Added ${bundlePayloads.length} item to your bag`
+      );
     },
     [showToast]
   );
