@@ -12,9 +12,11 @@ import {
   Box,
   Camera,
   Check,
+  Crosshair,
   Download,
   Grid2x2,
   ImagePlus,
+  Layers,
   Loader2,
   Move,
   RefreshCw,
@@ -31,7 +33,17 @@ import {
 import { CATEGORY_MAP, type Product } from '../data/products';
 import type { AddToBagPayload } from './CatalogSection';
 import { BottleColorImage } from './BottleColorImage';
-import { ARVirtualBottleOverlay } from './ARVirtualBottleOverlay';
+import {
+  ARVirtualBottleOverlay,
+  getVesselArchetype,
+} from './ARVirtualBottleOverlay';
+import { ARShadowCatcherCanvas } from './ARShadowCatcherCanvas';
+import {
+  analyzeGroundPlaneFromMedia,
+  createStudioGroundPlane,
+  smoothGroundPlaneEstimate,
+  type GroundPlaneEstimate,
+} from '../utils/groundPlaneDetector';
 import {
   estimateVesselDimensionsFromMl,
   matchScannedBottleToCatalog,
@@ -155,7 +167,14 @@ export function ARBottleScannerModal({
   const [tiltDeg, setTiltDeg] = useState<number>(8);
   const [showDimensions, setShowDimensions] = useState<boolean>(true);
   const [showSurfaceGrid, setShowSurfaceGrid] = useState<boolean>(true);
+  const [shadowCatcherEnabled, setShadowCatcherEnabled] = useState<boolean>(true);
+  const [shadowWebGlReady, setShadowWebGlReady] = useState<boolean>(true);
+  const [autoMatchLight, setAutoMatchLight] = useState<boolean>(true);
   const [deskTheme, setDeskTheme] = useState<VirtualDeskTheme>('oak');
+  const [groundPlane, setGroundPlane] = useState<GroundPlaneEstimate>(() =>
+    createStudioGroundPlane('oak')
+  );
+  const [planePulseKey, setPlanePulseKey] = useState<number>(0);
   const [isDraggingBottle, setIsDraggingBottle] = useState<boolean>(false);
   const [dropBounceKey, setDropBounceKey] = useState<number>(0);
   const [deskPhotoUrl, setDeskPhotoUrl] = useState<string | null>(null);
@@ -178,6 +197,7 @@ export function ARBottleScannerModal({
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const shadowCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const deskImgRef = useRef<HTMLImageElement | null>(null);
   const uploadImgRef = useRef<HTMLImageElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -186,6 +206,15 @@ export function ARBottleScannerModal({
   const scanInFlightRef = useRef<boolean>(false);
   const addedTimerRef = useRef<number | null>(null);
   const placedAddedTimerRef = useRef<number | null>(null);
+  const deviceOrientationRef = useRef<{
+    pitchDeg: number | null;
+    rollDeg: number | null;
+  }>({ pitchDeg: null, rollDeg: null });
+  const hasAutoAnchoredRef = useRef<boolean>(false);
+  const anchorCoordsRef = useRef<{ x: number; y: number }>({ x: 50, y: 64 });
+  anchorCoordsRef.current = { x: posX, y: posY };
+  const autoMatchLightRef = useRef<boolean>(autoMatchLight);
+  autoMatchLightRef.current = autoMatchLight;
   const dragMetaRef = useRef<{
     active: boolean;
     pointerId: number | null;
@@ -337,6 +366,141 @@ export function ARBottleScannerModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
+  // Passive device orientation hints for pitch & roll stabilization on handhelds
+  useEffect(() => {
+    if (!open || arMode !== 'place') return;
+    if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) {
+      return;
+    }
+    const handleOrientation = (ev: DeviceOrientationEvent) => {
+      if (typeof ev.beta === 'number' && Number.isFinite(ev.beta)) {
+        // Upright-to-downward viewing angle (beta ~ 50..82 deg) maps to desk pitch 8..28 deg
+        const estimatedPitch = Math.max(8, Math.min(28, 90 - ev.beta));
+        deviceOrientationRef.current.pitchDeg = estimatedPitch;
+      }
+      if (typeof ev.gamma === 'number' && Number.isFinite(ev.gamma)) {
+        deviceOrientationRef.current.rollDeg = Math.max(
+          -6,
+          Math.min(6, ev.gamma * 0.25)
+        );
+      }
+    };
+    window.addEventListener('deviceorientation', handleOrientation, {
+      passive: true,
+    });
+    return () => {
+      window.removeEventListener('deviceorientation', handleOrientation);
+    };
+  }, [open, arMode]);
+
+  const runSingleGroundPlaneScan = useCallback(
+    (snapBottleToSurface: boolean) => {
+      const { x, y } = anchorCoordsRef.current;
+      const { pitchDeg, rollDeg } = deviceOrientationRef.current;
+
+      if (deskPhotoUrl && deskImgRef.current && deskImgRef.current.complete) {
+        const est = analyzeGroundPlaneFromMedia(
+          deskImgRef.current,
+          x,
+          y,
+          'photo',
+          null,
+          null
+        );
+        if (est) {
+          setGroundPlane(est);
+          if (autoMatchLightRef.current) {
+            setLightAngleDeg(est.lightAngleDeg);
+          }
+          if (snapBottleToSurface) {
+            setPosY(est.anchorYPercent);
+            setTiltDeg(Math.round(Math.max(4, Math.min(20, est.surfacePitchDeg * 0.55))));
+            setPlanePulseKey((k) => k + 1);
+          }
+        }
+        return;
+      }
+
+      if (
+        !deskPhotoUrl &&
+        cameraState === 'active' &&
+        videoRef.current &&
+        videoRef.current.videoWidth > 0
+      ) {
+        const est = analyzeGroundPlaneFromMedia(
+          videoRef.current,
+          x,
+          y,
+          'camera',
+          pitchDeg,
+          rollDeg
+        );
+        if (est) {
+          setGroundPlane((prev) =>
+            snapBottleToSurface ? est : smoothGroundPlaneEstimate(prev, est, 0.24)
+          );
+          if (autoMatchLightRef.current) {
+            setLightAngleDeg((prev) =>
+              snapBottleToSurface
+                ? est.lightAngleDeg
+                : Math.round(prev + (est.lightAngleDeg - prev) * 0.25)
+            );
+          }
+          if (snapBottleToSurface || (est.locked && !hasAutoAnchoredRef.current)) {
+            hasAutoAnchoredRef.current = true;
+            setPosY(est.anchorYPercent);
+            setTiltDeg(Math.round(Math.max(4, Math.min(20, est.surfacePitchDeg * 0.55))));
+            setPlanePulseKey((k) => k + 1);
+          }
+        }
+        return;
+      }
+
+      const studioEst = createStudioGroundPlane(deskTheme);
+      setGroundPlane(studioEst);
+      if (snapBottleToSurface) {
+        setPosY(studioEst.anchorYPercent);
+        setTiltDeg(8);
+        setPlanePulseKey((k) => k + 1);
+      }
+    },
+    [deskPhotoUrl, cameraState, deskTheme]
+  );
+
+  // Continuous real-time ground-plane detection loop for Live Camera / Photo / Studio Desk
+  useEffect(() => {
+    if (!open || arMode !== 'place') return;
+    hasAutoAnchoredRef.current = false;
+
+    if (deskPhotoUrl) {
+      if (deskImgRef.current?.complete) {
+        runSingleGroundPlaneScan(true);
+      }
+      return;
+    }
+
+    if (cameraState === 'denied' || cameraState === 'unavailable') {
+      setGroundPlane(createStudioGroundPlane(deskTheme));
+      return;
+    }
+
+    if (cameraState !== 'active') return;
+
+    // Initial scan right as camera frames begin arriving
+    const warmupId = window.setTimeout(() => {
+      runSingleGroundPlaneScan(false);
+    }, 240);
+
+    const intervalId = window.setInterval(() => {
+      runSingleGroundPlaneScan(false);
+    }, 180);
+
+    return () => {
+      window.clearTimeout(warmupId);
+      window.clearInterval(intervalId);
+    };
+  }, [open, arMode, deskPhotoUrl, cameraState, deskTheme, runSingleGroundPlaneScan]);
+
   // Active placed product derived specs
   const activePlacedFinish = placedProduct
     ? placedProduct.finishes[placedFinishIdx] ?? placedProduct.finishes[0]
@@ -406,7 +570,11 @@ export function ARBottleScannerModal({
     setPosX(coords.x);
     setPosY(coords.y);
     setDropBounceKey((k) => k + 1);
+    setPlanePulseKey((k) => k + 1);
     triggerMicroHapticTick();
+    if (deskPhotoUrl) {
+      window.requestAnimationFrame(() => runSingleGroundPlaneScan(false));
+    }
   };
 
   const handleBottlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -450,15 +618,27 @@ export function ARBottleScannerModal({
     dragMetaRef.current.active = false;
     dragMetaRef.current.pointerId = null;
     setIsDraggingBottle(false);
+    setPlanePulseKey((k) => k + 1);
+    if (deskPhotoUrl) {
+      window.requestAnimationFrame(() => runSingleGroundPlaneScan(false));
+    }
+  };
+
+  const handleSnapToGroundPlane = () => {
+    runSingleGroundPlaneScan(true);
+    setDropBounceKey((k) => k + 1);
+    triggerMicroHapticTick();
   };
 
   const handleResetPlacement = () => {
     setPosX(50);
-    setPosY(65);
+    setPosY(groundPlane.locked ? groundPlane.anchorYPercent : 65);
     setBottleScale(1);
-    setLightAngleDeg(18);
+    setAutoMatchLight(true);
+    setLightAngleDeg(groundPlane.lightAngleDeg);
     setTiltDeg(8);
     setDropBounceKey((k) => k + 1);
+    setPlanePulseKey((k) => k + 1);
     triggerMicroHapticTick();
   };
 
@@ -469,7 +649,7 @@ export function ARBottleScannerModal({
     const nextUrl = URL.createObjectURL(file);
     setDeskPhotoUrl(nextUrl);
     e.target.value = '';
-    onShowToast('Desk photo loaded. Tap or drag to position your bottle.');
+    onShowToast('Desk photo loaded. Surface plane locked for shadow casting.');
   };
 
   const handleSnapDeskPhoto = async () => {
@@ -531,29 +711,50 @@ export function ARBottleScannerModal({
         ctx.fillRect(0, outH * 0.52, outW, outH * 0.48);
       }
 
-      // 2. Render cast shadow & serialized SVG vessel at exact placed coordinates
+      // 2. Render WebGL Shadow Catcher layer (or fallback radial shadow) & serialized SVG vessel
       const cx = (posX / 100) * outW;
       const baseY = (posY / 100) * outH;
       const vesselH = Math.round(outH * 0.44 * effectiveVisualScale);
       const vesselW = Math.round(vesselH * (180 / 340));
 
-      ctx.save();
-      const normLight = Math.max(-1, Math.min(1, lightAngleDeg / 45));
-      const shadowGrad = ctx.createRadialGradient(
-        cx - normLight * 28,
-        baseY,
-        4,
-        cx - normLight * 28,
-        baseY,
-        vesselW * 0.65
-      );
-      shadowGrad.addColorStop(0, 'rgba(6, 18, 32, 0.52)');
-      shadowGrad.addColorStop(1, 'rgba(6, 18, 32, 0)');
-      ctx.fillStyle = shadowGrad;
-      ctx.beginPath();
-      ctx.ellipse(cx - normLight * 28, baseY, vesselW * 0.62, vesselW * 0.16, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      if (
+        shadowCatcherEnabled &&
+        shadowWebGlReady &&
+        shadowCanvasRef.current &&
+        shadowCanvasRef.current.width > 0
+      ) {
+        try {
+          ctx.drawImage(shadowCanvasRef.current, 0, 0, outW, outH);
+        } catch {
+          // Fallback silently if WebGL buffer cannot be read
+        }
+      } else {
+        ctx.save();
+        const normLight = Math.max(-1, Math.min(1, lightAngleDeg / 45));
+        const shadowGrad = ctx.createRadialGradient(
+          cx - normLight * 28,
+          baseY,
+          4,
+          cx - normLight * 28,
+          baseY,
+          vesselW * 0.65
+        );
+        shadowGrad.addColorStop(0, 'rgba(6, 18, 32, 0.52)');
+        shadowGrad.addColorStop(1, 'rgba(6, 18, 32, 0)');
+        ctx.fillStyle = shadowGrad;
+        ctx.beginPath();
+        ctx.ellipse(
+          cx - normLight * 28,
+          baseY,
+          vesselW * 0.62,
+          vesselW * 0.16,
+          0,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+        ctx.restore();
+      }
 
       const svgEl = stageRef.current.querySelector('.ar-vessel-svg') as SVGSVGElement | null;
       if (svgEl) {
@@ -932,6 +1133,7 @@ export function ARBottleScannerModal({
                       src={deskPhotoUrl}
                       alt="Your desk photo backdrop for AR bottle placement"
                       className="ar-scanner-frame-img"
+                      onLoad={() => runSingleGroundPlaneScan(true)}
                     />
                   ) : !usingVirtualDeskStage ? (
                     <video
@@ -948,6 +1150,44 @@ export function ARBottleScannerModal({
                         <div className="ar-virtual-desk-grid" />
                       </div>
                     </div>
+                  )}
+
+                  {/* Subtle Detected Ground-Plane Horizon Reference Line */}
+                  {shadowCatcherEnabled && showSurfaceGrid && groundPlane.locked && (
+                    <div
+                      className="ar-ground-plane-horizon"
+                      style={{
+                        top: `${Math.round(groundPlane.horizonNormY * 100)}%`,
+                        transform: `rotate(${(
+                          groundPlane.surfaceRollDeg * 0.55
+                        ).toFixed(2)}deg)`,
+                      }}
+                      aria-hidden="true"
+                    >
+                      <span className="ar-ground-plane-horizon-tag">
+                        SURFACE PLANE
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Real-Time Three.js WebGL Shadow Catcher & Ground-Plane Mesh */}
+                  {shadowCatcherEnabled && (
+                    <ARShadowCatcherCanvas
+                      posX={posX}
+                      posY={posY}
+                      visualScale={effectiveVisualScale}
+                      archetype={getVesselArchetype(placedProduct)}
+                      heightCm={placedDimensions.heightCm}
+                      diameterCm={placedDimensions.diameterCm}
+                      lightAngleDeg={lightAngleDeg}
+                      tiltDeg={tiltDeg}
+                      groundPlane={groundPlane}
+                      showSurfaceGrid={showSurfaceGrid}
+                      isDragging={isDraggingBottle}
+                      lockPulseKey={planePulseKey}
+                      canvasRef={shadowCanvasRef}
+                      onWebGlStateChange={setShadowWebGlReady}
+                    />
                   )}
 
                   {/* Draggable Virtual Waterholic Bottle Placed on Surface */}
@@ -985,6 +1225,10 @@ export function ARBottleScannerModal({
                       engravingOrientation={previewEngravingOrientation}
                       showBoot={placedIsStudioBuild && previewShowBoot}
                       bootHex={previewBootHex ?? undefined}
+                      useWebGlShadowCatcher={shadowCatcherEnabled && shadowWebGlReady}
+                      surfaceRollDeg={
+                        shadowCatcherEnabled ? groundPlane.surfaceRollDeg : 0
+                      }
                     />
                   </div>
                 </div>
@@ -1003,14 +1247,31 @@ export function ARBottleScannerModal({
 
                 {/* Top HUD Strip for AR Desk Mode */}
                 <div className="ar-scanner-hud-top">
-                  <span className="ar-scanner-pill">
-                    <Move size={13} aria-hidden="true" />
-                    <span>
-                      {usingVirtualDeskStage
-                        ? 'Studio Desk · Tap or drag bottle to place'
-                        : 'Live AR · Tap desk or drag bottle'}
+                  <div className="ar-scanner-hud-pills">
+                    <span className="ar-scanner-pill">
+                      <Move size={13} aria-hidden="true" />
+                      <span>
+                        {usingVirtualDeskStage
+                          ? 'Studio Desk · Drag bottle'
+                          : 'Live AR · Tap surface to anchor'}
+                      </span>
                     </span>
-                  </span>
+                    {shadowCatcherEnabled && (
+                      <span
+                        className={`ar-plane-lock-pill${
+                          groundPlane.locked ? ' is-locked' : ' is-searching'
+                        }`}
+                        data-testid="ar-plane-lock-pill"
+                      >
+                        <span className="ar-plane-lock-dot" aria-hidden="true" />
+                        <span>
+                          {groundPlane.locked
+                            ? `Plane Locked · ${Math.round(groundPlane.confidence * 100)}%`
+                            : 'Detecting Surface...'}
+                        </span>
+                      </span>
+                    )}
+                  </div>
                   <div className="ar-scanner-hud-btns">
                     {usingVirtualDeskStage && (
                       <>
@@ -1077,12 +1338,26 @@ export function ARBottleScannerModal({
                 <div className="ar-scanner-hud-bottom ar-desk-hud-bottom">
                   <button
                     type="button"
-                    className={`ar-scanner-mini-btn${showDimensions ? ' is-active' : ''}`}
-                    onClick={() => setShowDimensions((v) => !v)}
-                    aria-pressed={showDimensions}
+                    className={`ar-scanner-mini-btn${
+                      shadowCatcherEnabled ? ' is-active' : ''
+                    }`}
+                    onClick={() => setShadowCatcherEnabled((v) => !v)}
+                    aria-pressed={shadowCatcherEnabled}
+                    title="Toggle real-time 3D WebGL Shadow Catcher"
+                    data-testid="ar-shadow-catcher-toggle"
                   >
-                    <Ruler size={13} aria-hidden="true" />
-                    <span>Size cm</span>
+                    <Layers size={13} aria-hidden="true" />
+                    <span>Shadow</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="ar-scanner-mini-btn"
+                    onClick={handleSnapToGroundPlane}
+                    title="Re-detect physical surface and anchor bottle"
+                    data-testid="ar-snap-plane-btn"
+                  >
+                    <Crosshair size={13} aria-hidden="true" />
+                    <span>Anchor</span>
                   </button>
                   <button
                     type="button"
@@ -1092,6 +1367,15 @@ export function ARBottleScannerModal({
                   >
                     <Grid2x2 size={13} aria-hidden="true" />
                     <span>Plane</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`ar-scanner-mini-btn${showDimensions ? ' is-active' : ''}`}
+                    onClick={() => setShowDimensions((v) => !v)}
+                    aria-pressed={showDimensions}
+                  >
+                    <Ruler size={13} aria-hidden="true" />
+                    <span>Size cm</span>
                   </button>
                   <button
                     type="button"
@@ -1526,9 +1810,29 @@ export function ARBottleScannerModal({
                         <Sun size={12} aria-hidden="true" />
                         <span>Desk Light & Shadow</span>
                       </span>
-                      <strong className="tabular-nums">
-                        {lightAngleDeg > 0 ? `+${lightAngleDeg}°` : `${lightAngleDeg}°`}
-                      </strong>
+                      <div className="ar-light-controls-meta">
+                        <button
+                          type="button"
+                          className={`ar-auto-light-btn${
+                            autoMatchLight ? ' is-active' : ''
+                          }`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            const next = !autoMatchLight;
+                            setAutoMatchLight(next);
+                            if (next) {
+                              setLightAngleDeg(groundPlane.lightAngleDeg);
+                            }
+                          }}
+                          aria-pressed={autoMatchLight}
+                          title="Match directional cast shadow to ambient room lighting"
+                        >
+                          Auto
+                        </button>
+                        <strong className="tabular-nums">
+                          {lightAngleDeg > 0 ? `+${lightAngleDeg}°` : `${lightAngleDeg}°`}
+                        </strong>
+                      </div>
                     </div>
                     <input
                       type="range"
@@ -1536,7 +1840,10 @@ export function ARBottleScannerModal({
                       max={45}
                       step={3}
                       value={lightAngleDeg}
-                      onChange={(e) => setLightAngleDeg(parseInt(e.target.value, 10))}
+                      onChange={(e) => {
+                        setAutoMatchLight(false);
+                        setLightAngleDeg(parseInt(e.target.value, 10));
+                      }}
                       className="ar-range-input"
                     />
                   </label>
@@ -1558,9 +1865,24 @@ export function ARBottleScannerModal({
                   </label>
                 </div>
 
+                {shadowCatcherEnabled && (
+                  <div className="ar-plane-telemetry-strip tabular-nums">
+                    <span
+                      className={`ar-plane-lock-dot${
+                        groundPlane.locked ? ' is-locked' : ' is-searching'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Shadow Catcher · Pitch {groundPlane.surfacePitchDeg.toFixed(0)}° ·
+                      Surface {Math.round(groundPlane.surfaceLuminance * 100)}% lum
+                    </span>
+                  </div>
+                )}
+
                 <p className="ar-place-hint">
-                  Tap anywhere on your desk feed or drag the virtual bottle to compare
-                  its true footprint beside your laptop, mug, or notebook.
+                  Tap anywhere on your desk feed or drag the virtual bottle to anchor
+                  its real-time ground-plane shadow beside your laptop or mug.
                 </p>
 
                 {/* Primary Purchase & Details Actions */}

@@ -24563,6 +24563,148 @@ h4 {
   gap: 6px;
 }
 
+/* --- AR Real-Time Shadow Catcher & Ground-Plane Detection --- */
+.ar-shadow-catcher-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ar-shadow-catcher-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.ar-ground-plane-horizon {
+  position: absolute;
+  left: -4%;
+  right: -4%;
+  height: 1px;
+  z-index: 2;
+  pointer-events: none;
+  border-top: 1px dashed rgba(56, 189, 248, 0.34);
+  transition: top 220ms ease-out, transform 220ms ease-out;
+}
+
+.ar-ground-plane-horizon-tag {
+  position: absolute;
+  right: 6%;
+  top: -16px;
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: rgba(186, 230, 253, 0.85);
+  background: rgba(7, 17, 28, 0.54);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  padding: 1px 6px;
+  border-radius: 999px;
+  backdrop-filter: blur(6px);
+}
+
+.ar-scanner-hud-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ar-plane-lock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #f0f9ff;
+  background: rgba(7, 17, 28, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(10px);
+}
+
+.ar-plane-lock-pill.is-locked {
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #d1fae5;
+}
+
+.ar-plane-lock-pill.is-searching {
+  border-color: rgba(251, 191, 36, 0.42);
+  color: #fef3c7;
+}
+
+.ar-plane-lock-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.8);
+}
+
+.ar-plane-lock-pill.is-searching .ar-plane-lock-dot,
+.ar-plane-lock-dot.is-searching {
+  background: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.75);
+  animation: arPlanePulse 1.2s ease-in-out infinite;
+}
+
+@keyframes arPlanePulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+.ar-light-controls-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ar-auto-light-btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.ar-auto-light-btn.is-active {
+  background: rgba(14, 165, 233, 0.14);
+  border-color: rgba(14, 165, 233, 0.45);
+  color: var(--accent, #0284c7);
+}
+
+.ar-plane-telemetry-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(14, 165, 233, 0.06);
+  border: 1px solid rgba(14, 165, 233, 0.18);
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+
 
 
 

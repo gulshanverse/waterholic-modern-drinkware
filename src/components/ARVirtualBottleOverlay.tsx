@@ -16,6 +16,10 @@ interface ARVirtualBottleOverlayProps {
   engravingOrientation?: 'vertical' | 'horizontal';
   showBoot?: boolean;
   bootHex?: string;
+  /** When true, Three.js WebGL Shadow Catcher renders real cast shadows & surface plane */
+  useWebGlShadowCatcher?: boolean;
+  /** Detected physical desk roll angle in degrees for subtle perspective alignment */
+  surfaceRollDeg?: number;
 }
 
 function clampByte(n: number): number {
@@ -47,7 +51,9 @@ function adjustHexLuminance(hex: string, factor: number): string {
   return `rgb(${clampByte(r * scale)}, ${clampByte(g * scale)}, ${clampByte(b * scale)})`;
 }
 
-function getVesselArchetype(product: Product): 'tumbler' | 'carafe' | 'uv-bottle' | 'flask' {
+export function getVesselArchetype(
+  product: Product
+): 'tumbler' | 'carafe' | 'uv-bottle' | 'flask' {
   const corpus = `${product.category} ${product.variety} ${product.name}`.toLowerCase();
   if (product.category === 'tumblers' || /tumbler|mug|cup/.test(corpus)) {
     return 'tumbler';
@@ -76,6 +82,8 @@ export function ARVirtualBottleOverlay({
   engravingOrientation = 'vertical',
   showBoot = false,
   bootHex,
+  useWebGlShadowCatcher = false,
+  surfaceRollDeg = 0,
 }: ARVirtualBottleOverlayProps) {
   const uid = useId().replace(/:/g, '');
   const archetype = getVesselArchetype(product);
@@ -139,11 +147,13 @@ export function ARVirtualBottleOverlay({
     <div
       className={`ar-virtual-vessel${isDragging ? ' is-dragging' : ''}`}
       style={{
-        transform: `perspective(680px) rotateX(${tiltDeg}deg)`,
+        transform: `perspective(680px) rotateX(${tiltDeg}deg) rotateZ(${(
+          surfaceRollDeg * 0.45
+        ).toFixed(2)}deg)`,
       }}
     >
-      {/* Perspective Desk Surface Anchor Plane */}
-      {showSurfaceGrid && (
+      {/* Perspective Desk Surface Anchor Plane (fallback when WebGL Shadow Catcher is off) */}
+      {showSurfaceGrid && !useWebGlShadowCatcher && (
         <div className="ar-desk-plane-ring" aria-hidden="true">
           <span className="ar-desk-plane-outer" />
           <span className="ar-desk-plane-inner" />
@@ -152,15 +162,19 @@ export function ARVirtualBottleOverlay({
         </div>
       )}
 
-      {/* Dynamic Ambient Occlusion + Directional Desk Contact Shadow */}
-      <div
-        className="ar-vessel-shadow-cast"
-        aria-hidden="true"
-        style={{
-          transform: `translate3d(${shadowOffsetX}px, 0, 0) scaleX(${shadowScaleX.toFixed(2)})`,
-        }}
-      />
-      <div className="ar-vessel-shadow-contact" aria-hidden="true" />
+      {/* Dynamic Ambient Occlusion + Directional Desk Contact Shadow (fallback when WebGL is off) */}
+      {!useWebGlShadowCatcher && (
+        <>
+          <div
+            className="ar-vessel-shadow-cast"
+            aria-hidden="true"
+            style={{
+              transform: `translate3d(${shadowOffsetX}px, 0, 0) scaleX(${shadowScaleX.toFixed(2)})`,
+            }}
+          />
+          <div className="ar-vessel-shadow-contact" aria-hidden="true" />
+        </>
+      )}
 
       {/* Photorealistic Shaded Virtual Vessel Silhouette */}
       <svg
