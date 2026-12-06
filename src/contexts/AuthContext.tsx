@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -34,6 +35,7 @@ import {
   db,
   googleProvider,
   handleFirestoreError,
+  isFirestoreOfflineError,
   OperationType,
 } from '../lib/firebase';
 import type { BagLineItem } from '../components/BagDrawer';
@@ -373,35 +375,51 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => unsubInventory();
   }, []);
 
-  const ensureParentUserDoc = useCallback(async (u: User) => {
-    const userPath = `users/${u.uid}`;
-    const userRef = doc(db, 'users', u.uid);
-    try {
-      const snap = await getDoc(userRef);
-      if (!snap.exists()) {
-        await setDoc(userRef, {
-          ownerId: u.uid,
-          name: (u.displayName || 'Waterholic Member').slice(0, 120),
-          email: (u.email || '').slice(0, 180),
-          phone: '',
-          university: '',
-          country: DEFAULT_COUNTRY_CODE,
-          preferredColor: 'Ocean Blue',
-          dailyGoalMl: 2500,
-          memberSince: new Date().toLocaleDateString('en-US', {
-            month: 'short',
-            year: 'numeric',
-          }),
-          savedIds: [],
-          studentDiscountActive: false,
-          studentEmail: '',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+  const ensureUserInFlightRef = useRef<Map<string, Promise<boolean>>>(new Map());
+
+  const ensureParentUserDoc = useCallback(async (u: User): Promise<boolean> => {
+    const existing = ensureUserInFlightRef.current.get(u.uid);
+    if (existing) return existing;
+
+    const run = (async (): Promise<boolean> => {
+      const userPath = `users/${u.uid}`;
+      const userRef = doc(db, 'users', u.uid);
+      try {
+        const snap = await getDoc(userRef);
+        if (!snap.exists()) {
+          await setDoc(userRef, {
+            ownerId: u.uid,
+            name: (u.displayName || 'Waterholic Member').slice(0, 120),
+            email: (u.email || '').slice(0, 180),
+            phone: '',
+            university: '',
+            country: DEFAULT_COUNTRY_CODE,
+            preferredColor: 'Ocean Blue',
+            dailyGoalMl: 2500,
+            memberSince: new Date().toLocaleDateString('en-US', {
+              month: 'short',
+              year: 'numeric',
+            }),
+            savedIds: [],
+            studentDiscountActive: false,
+            studentEmail: '',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        return true;
+      } catch (error) {
+        if (isFirestoreOfflineError(error)) {
+          return false;
+        }
+        handleFirestoreError(error, OperationType.WRITE, userPath);
+      } finally {
+        ensureUserInFlightRef.current.delete(u.uid);
       }
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, userPath);
-    }
+    })();
+
+    ensureUserInFlightRef.current.set(u.uid, run);
+    return run;
   }, []);
 
   useEffect(() => {
@@ -604,7 +622,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     const initReferralState = async () => {
       try {
-        await ensureParentUserDoc(user);
+        const ready = await ensureParentUserDoc(user);
+        if (!ready) {
+          if (!cancelled) {
+            setMyReferralCode(generateReferralCodeForUid(user.uid));
+          }
+          return;
+        }
         const userRef = doc(db, 'users', user.uid);
         const userSnap = await getDoc(userRef);
         const existingUserCode =
@@ -674,6 +698,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         }
       } catch (error) {
+        if (isFirestoreOfflineError(error)) {
+          if (!cancelled) {
+            setMyReferralCode(generateReferralCodeForUid(user.uid));
+          }
+          return;
+        }
         try {
           handleFirestoreError(error, OperationType.WRITE, 'referralCodes');
         } catch {
@@ -906,7 +936,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           };
         }
       } catch (error) {
-        handleFirestoreError(error, OperationType.GET, userPath);
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.GET, userPath);
+        }
+        return { profileDoc, hydrationDoc };
       }
 
       try {
@@ -922,7 +955,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           };
         }
       } catch (error) {
-        handleFirestoreError(error, OperationType.GET, hydPath);
+        if (!isFirestoreOfflineError(error)) {
+          handleFirestoreError(error, OperationType.GET, hydPath);
+        }
       }
 
       return { profileDoc, hydrationDoc };
@@ -993,6 +1028,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           });
         }
       } catch (error) {
+        if (isFirestoreOfflineError(error)) return;
         handleFirestoreError(error, OperationType.WRITE, userPath);
       }
     },
@@ -1027,7 +1063,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const syncHydrationToCloud = useCallback(
     async (hydration: HydrationLog) => {
       if (!user) return;
-      await ensureParentUserDoc(user);
+      const ready = await ensureParentUserDoc(user);
+      if (!ready) return;
       const safeDate = sanitizeId(hydration.dateKey);
       const path = `users/${user.uid}/hydrationLogs/${safeDate}`;
       const ref = doc(db, 'users', user.uid, 'hydrationLogs', safeDate);
@@ -1055,6 +1092,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           });
         }
       } catch (error) {
+        if (isFirestoreOfflineError(error)) return;
         handleFirestoreError(error, OperationType.WRITE, path);
       }
     },
