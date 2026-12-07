@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   APIProvider,
   AdvancedMarker,
+  InfoWindow,
   Map as GoogleMap,
   Pin,
   useMap,
@@ -10,34 +11,58 @@ import {
 import {
   Check,
   CheckCircle2,
+  Clock,
+  Crosshair,
+  Gauge,
   MapPin,
+  Maximize2,
   Navigation,
   Package,
   PackageCheck,
+  Pause,
+  Play,
+  Radio,
   RotateCcw,
+  Star,
   Truck,
+  XCircle,
 } from 'lucide-react';
 import type { OrderRecord } from '../types/profile';
 import { getPaymentMethodLabel } from '../utils/paymentHelpers';
+import {
+  buildGeodesicCurvePath,
+  buildNearbyHubFallback,
+  computeLiveCourierProgress,
+  computeLiveSpeedKmh,
+  formatCoordinates,
+  formatDistanceLabel,
+  formatDurationLabel,
+  formatEtaArrivalTime,
+  getCourierProfile,
+  haversineKm,
+  samplePathAtFraction,
+  type CourierProfile,
+  type LatLngPoint,
+} from '../utils/courierTelemetry';
 
 export const ORDER_TRACKING_STAGES = [
   {
     step: 1 as const,
     label: 'Confirmed',
-    headline: 'Order confirmed & queued',
-    detail: 'Thermal seal inspected and scheduled for fulfillment dispatch.',
+    headline: 'Order confirmed & courier assigned',
+    detail: 'Thermal seal inspected — courier staging at regional fulfillment hub.',
   },
   {
     step: 2 as const,
     label: 'Shipped',
     headline: 'In transit from regional hub',
-    detail: 'Parcel handed off to express regional carrier.',
+    detail: 'Courier vehicle is actively moving along the express delivery corridor.',
   },
   {
     step: 3 as const,
     label: 'Out for Delivery',
     headline: 'Courier on final approach',
-    detail: 'Local delivery courier is en route to your address.',
+    detail: 'Live GPS tracking active as your local delivery courier nears drop-off.',
   },
   {
     step: 4 as const,
@@ -48,11 +73,7 @@ export const ORDER_TRACKING_STAGES = [
 ] as const;
 
 type TrackingStep = 1 | 2 | 3 | 4;
-
-interface LatLngPoint {
-  lat: number;
-  lng: number;
-}
+type ActiveMarkerInfo = 'courier' | 'hub' | 'destination' | null;
 
 interface GeocodeResult {
   location: LatLngPoint;
@@ -63,26 +84,29 @@ interface GeocodeResult {
 }
 
 interface RouteMetrics {
+  distanceMeters: number;
+  durationMillis: number;
   distanceLabel: string;
   durationLabel: string;
+  source: 'routes' | 'directions' | 'geodesic';
+}
+
+interface LiveCourierTelemetry {
+  position: LatLngPoint;
+  heading: number;
+  progressPct: number;
+  remainingDistanceLabel: string;
+  remainingDurationLabel: string;
+  etaClockTime: string;
+  speedKmh: number;
+  secondsSincePing: number;
 }
 
 interface OrderTrackingPanelProps {
   orders: OrderRecord[];
   formatPrice: (usdAmount: number) => string;
-}
-
-function haversineKm(a: LatLngPoint, b: LatLngPoint): number {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const R = 6371;
-  const dLat = toRad(b.lat - a.lat);
-  const dLng = toRad(b.lng - a.lng);
-  const lat1 = toRad(a.lat);
-  const lat2 = toRad(b.lat);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+  focusedOrderNumber?: string | null;
+  isVisible?: boolean;
 }
 
 function toLatLngPoint(raw: unknown): LatLngPoint | null {
@@ -104,21 +128,6 @@ function toLatLngPoint(raw: unknown): LatLngPoint | null {
     return { lat, lng };
   }
   return null;
-}
-
-function formatDistanceLabel(meters: number): string {
-  if (!Number.isFinite(meters) || meters <= 0) return '';
-  if (meters < 1000) return `${Math.round(meters)} m`;
-  return `${(meters / 1000).toFixed(1)} km`;
-}
-
-function formatDurationLabel(millis: number): string {
-  if (!Number.isFinite(millis) || millis <= 0) return '';
-  const totalMinutes = Math.max(1, Math.round(millis / 60000));
-  if (totalMinutes < 60) return `${totalMinutes} min`;
-  const hours = Math.floor(totalMinutes / 60);
-  const mins = totalMinutes % 60;
-  return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
 }
 
 function notifyQuotaIfDetected(text: string): boolean {
@@ -159,62 +168,257 @@ async function fetchGeocodeAddress(
   return { data: json };
 }
 
+function pickDefaultOrderNumber(orders: OrderRecord[]): string {
+  const active = orders.find(
+    (o) => o.orderState !== 'cancelled' && o.statusStep < 4
+  );
+  return active?.orderNumber ?? orders[0]?.orderNumber ?? '';
+}
+
+interface MapsGoogleNamespace {
+  LatLngBounds?: new () => { extend: (pt: LatLngPoint) => void };
+  Polyline?: new (opts: Record<string, unknown>) => {
+    setMap: (m: unknown) => void;
+    setPath: (path: LatLngPoint[]) => void;
+    setOptions: (opts: Record<string, unknown>) => void;
+  };
+  DirectionsService?: new () => {
+    route: (
+      req: Record<string, unknown>
+    ) => Promise<{
+      routes?: Array<{
+        overview_path?: unknown[];
+        bounds?: unknown;
+        legs?: Array<{
+          distance?: { value?: number };
+          duration?: { value?: number };
+        }>;
+      }>;
+    }>;
+  };
+  Geocoder?: new () => {
+    geocode: (req: { address: string }) => Promise<{
+      results?: Array<{
+        formatted_address?: string;
+        geometry?: { location?: unknown };
+        address_components?: Array<{
+          long_name?: string;
+          short_name?: string;
+          types?: string[];
+        }>;
+      }>;
+    }>;
+  };
+}
+
+function getGoogleMapsNs(): MapsGoogleNamespace | undefined {
+  return (
+    window as Window & {
+      google?: { maps?: MapsGoogleNamespace };
+    }
+  ).google?.maps;
+}
+
+interface ClientGeocodeFallbackProps {
+  address: string;
+  orderNumber: string;
+  onResolved: (dest: GeocodeResult, origin: GeocodeResult) => void;
+  onFailed: (reason: string) => void;
+}
+
+/**
+ * Fallback geocoder inside APIProvider when server-side Geocoding proxy cannot
+ * resolve an address (e.g. referrer-restricted browser VITE_GOOGLE_MAPS_API_KEY).
+ */
+function ClientGeocodeFallback({
+  address,
+  orderNumber,
+  onResolved,
+  onFailed,
+}: ClientGeocodeFallbackProps) {
+  const geocodingLib = useMapsLibrary('geocoding');
+
+  useEffect(() => {
+    if (!geocodingLib || !address.trim()) return;
+    let cancelled = false;
+
+    const run = async () => {
+      try {
+        const GeocoderCtor =
+          (geocodingLib as unknown as { Geocoder?: MapsGoogleNamespace['Geocoder'] })
+            .Geocoder ?? getGoogleMapsNs()?.Geocoder;
+        if (!GeocoderCtor) {
+          if (!cancelled) onFailed('Google Maps Geocoder is unavailable.');
+          return;
+        }
+        const geocoder = new GeocoderCtor();
+        const resp = await geocoder.geocode({ address });
+        if (cancelled) return;
+        const first = resp?.results?.[0];
+        const loc = toLatLngPoint(first?.geometry?.location);
+        if (!loc) {
+          onFailed('Unable to pin this shipping address on Google Maps.');
+          return;
+        }
+        const comps = first?.address_components ?? [];
+        const pick = (type: string, short = false) => {
+          const found = comps.find((c) => c.types?.includes(type));
+          return (short ? found?.short_name : found?.long_name) || '';
+        };
+        const dest: GeocodeResult = {
+          location: loc,
+          formattedAddress: first?.formatted_address || address,
+          locality: pick('locality') || pick('sublocality'),
+          administrativeArea: pick('administrative_area_level_1'),
+          regionCode: pick('country', true),
+        };
+        const hubLoc = buildNearbyHubFallback(loc, orderNumber);
+        const origin: GeocodeResult = {
+          location: hubLoc,
+          formattedAddress: dest.locality
+            ? `Waterholic ${dest.locality} Dispatch Hub`
+            : 'Waterholic Regional Fulfillment Hub',
+          locality: dest.locality,
+          administrativeArea: dest.administrativeArea,
+          regionCode: dest.regionCode,
+        };
+        onResolved(dest, origin);
+      } catch (err) {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : String(err ?? '');
+        if (notifyQuotaIfDetected(msg)) {
+          onFailed('Live map tracking is paused due to Maps quota limits.');
+        } else {
+          onFailed('Unable to pin this shipping address on Google Maps.');
+        }
+      }
+    };
+
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [geocodingLib, address, orderNumber, onResolved, onFailed]);
+
+  return null;
+}
+
 interface OrderRouteLayerProps {
-  origin: LatLngPoint | null;
+  orderNumber: string;
+  origin: LatLngPoint;
   destination: LatLngPoint;
   statusStep: TrackingStep;
   originLabel: string;
   destinationLabel: string;
+  courierProfile: CourierProfile;
+  isLiveActive: boolean;
+  isLivePaused: boolean;
+  followCourier: boolean;
+  fitTrigger: number;
   onRouteMetrics: (metrics: RouteMetrics | null) => void;
+  onTelemetryUpdate: (telemetry: LiveCourierTelemetry | null) => void;
 }
 
 function OrderRouteLayer({
+  orderNumber,
   origin,
   destination,
   statusStep,
   originLabel,
   destinationLabel,
+  courierProfile,
+  isLiveActive,
+  isLivePaused,
+  followCourier,
+  fitTrigger,
   onRouteMetrics,
+  onTelemetryUpdate,
 }: OrderRouteLayerProps) {
   const map = useMap();
   const routesLib = useMapsLibrary('routes');
-  const [routePath, setRoutePath] = useState<LatLngPoint[]>([]);
+  const [routePath, setRoutePath] = useState<LatLngPoint[]>(() =>
+    buildGeodesicCurvePath(origin, destination)
+  );
+  const [routeDurationMs, setRouteDurationMs] = useState<number>(22 * 60_000);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
+  const [secondsSincePing, setSecondsSincePing] = useState<number>(0);
+  const [selectedMarker, setSelectedMarker] = useState<ActiveMarkerInfo>(null);
 
+  const completedLineRef = useRef<{
+    setMap: (m: unknown) => void;
+    setPath: (path: LatLngPoint[]) => void;
+  } | null>(null);
+  const remainingLineRef = useRef<{
+    setMap: (m: unknown) => void;
+    setPath: (path: LatLngPoint[]) => void;
+  } | null>(null);
+
+  // Reset elapsed timer & info window when switching orders or stage
+  useEffect(() => {
+    setElapsedSeconds(0);
+    setSecondsSincePing(0);
+    setSelectedMarker(null);
+  }, [orderNumber, statusStep]);
+
+  // Real-time courier GPS tick loop (1s cadence for active orders)
+  useEffect(() => {
+    if (!isLiveActive || isLivePaused) return;
+    const timer = window.setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+      setSecondsSincePing(0);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isLiveActive, isLivePaused]);
+
+  // Track age of last GPS ping when paused
+  useEffect(() => {
+    if (!isLiveActive || !isLivePaused) return;
+    const timer = window.setInterval(() => {
+      setSecondsSincePing((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isLiveActive, isLivePaused]);
+
+  // Fit bounds helper
+  const fitFullRoute = useCallback(
+    (points: LatLngPoint[]) => {
+      if (!map) return;
+      const mapsNs = getGoogleMapsNs();
+      if (!mapsNs?.LatLngBounds) return;
+      const bounds = new mapsNs.LatLngBounds();
+      points.forEach((pt) => bounds.extend(pt));
+      (map as unknown as { fitBounds: (b: unknown, pad?: number) => void }).fitBounds(
+        bounds,
+        44
+      );
+    },
+    [map]
+  );
+
+  // Compute driving route (Routes API -> DirectionsService -> Geodesic Curve)
   useEffect(() => {
     if (!map) return;
-
-    if (!origin || !routesLib) {
-      map.panTo(destination);
-      map.setZoom(13);
-      return;
-    }
-
     let cancelled = false;
-    let activePolylines: Array<{ setMap: (m: unknown) => void }> = [];
 
-    const fitOriginAndDestination = () => {
-      const mapsNs = (
-        window as Window & {
-          google?: {
-            maps?: {
-              LatLngBounds?: new () => { extend: (pt: LatLngPoint) => void };
-            };
-          };
-        }
-      ).google?.maps;
-
-      if (mapsNs?.LatLngBounds) {
-        const bounds = new mapsNs.LatLngBounds();
-        bounds.extend(origin);
-        bounds.extend(destination);
-        (map as unknown as { fitBounds: (b: unknown, pad?: number) => void }).fitBounds(
-          bounds,
-          36
-        );
-      }
+    const applyFallbackCurve = () => {
+      const curve = buildGeodesicCurvePath(origin, destination, 40);
+      const sampled = samplePathAtFraction(curve, 1);
+      const distMeters = sampled?.totalDistanceMeters ?? haversineKm(origin, destination) * 1000;
+      const estDurationMs = Math.max(8 * 60_000, Math.round((distMeters / 1000 / 28) * 3_600_000));
+      setRoutePath(curve);
+      setRouteDurationMs(estDurationMs);
+      onRouteMetrics({
+        distanceMeters: distMeters,
+        durationMillis: estDurationMs,
+        distanceLabel: formatDistanceLabel(distMeters),
+        durationLabel: formatDurationLabel(estDurationMs),
+        source: 'geodesic',
+      });
+      fitFullRoute([origin, destination]);
     };
 
     const computeDeliveryRoute = async () => {
+      // Tier 1: Google Maps Routes API (new)
       try {
         const RouteClass = (
           routesLib as unknown as {
@@ -225,85 +429,119 @@ function OrderRouteLayer({
                   distanceMeters?: number;
                   durationMillis?: number;
                   viewport?: unknown;
-                  createPolylines?: (
-                    options?: Record<string, unknown>
-                  ) => Array<{
-                    setMap: (m: unknown) => void;
-                    setOptions?: (opts: Record<string, unknown>) => void;
-                  }>;
                 }>;
               }>;
             };
-          }
-        ).Route;
+          } | null
+        )?.Route;
 
-        if (!RouteClass?.computeRoutes) {
-          return;
-        }
-
-        const response = await RouteClass.computeRoutes({
-          origin,
-          destination,
-          travelMode: 'DRIVING',
-          fields: ['path', 'distanceMeters', 'durationMillis', 'viewport', 'legs'],
-        });
-
-        if (cancelled) return;
-
-        const primaryRoute = response?.routes?.[0];
-        if (!primaryRoute) {
-          onRouteMetrics(null);
-          return;
-        }
-
-        if (typeof primaryRoute.createPolylines === 'function') {
-          const polylines = primaryRoute.createPolylines();
-          polylines.forEach((polyline) => {
-            polyline.setOptions?.({
-              strokeColor: '#0284C7',
-              strokeOpacity: 0.9,
-              strokeWeight: 4,
-            });
-            polyline.setMap(map);
+        if (RouteClass?.computeRoutes) {
+          const response = await RouteClass.computeRoutes({
+            origin,
+            destination,
+            travelMode: 'DRIVING',
+            fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
           });
-          activePolylines = polylines;
-        }
+          if (cancelled) return;
+          const primaryRoute = response?.routes?.[0];
+          const parsedPath = (primaryRoute?.path ?? [])
+            .map(toLatLngPoint)
+            .filter((pt): pt is LatLngPoint => pt !== null);
 
-        const parsedPath = (primaryRoute.path ?? [])
-          .map(toLatLngPoint)
-          .filter((pt): pt is LatLngPoint => pt !== null);
-        setRoutePath(parsedPath);
+          if (primaryRoute && parsedPath.length >= 2) {
+            const distMeters =
+              typeof primaryRoute.distanceMeters === 'number'
+                ? primaryRoute.distanceMeters
+                : haversineKm(origin, destination) * 1000;
+            const durMs =
+              typeof primaryRoute.durationMillis === 'number'
+                ? primaryRoute.durationMillis
+                : Math.max(8 * 60_000, Math.round((distMeters / 1000 / 32) * 3_600_000));
 
-        if (primaryRoute.viewport) {
-          (map as unknown as { fitBounds: (b: unknown, pad?: number) => void }).fitBounds(
-            primaryRoute.viewport,
-            36
-          );
-        } else {
-          fitOriginAndDestination();
-        }
+            setRoutePath(parsedPath);
+            setRouteDurationMs(durMs);
+            onRouteMetrics({
+              distanceMeters: distMeters,
+              durationMillis: durMs,
+              distanceLabel: formatDistanceLabel(distMeters),
+              durationLabel: formatDurationLabel(durMs),
+              source: 'routes',
+            });
 
-        const distanceLabel =
-          typeof primaryRoute.distanceMeters === 'number'
-            ? formatDistanceLabel(primaryRoute.distanceMeters)
-            : '';
-        const durationLabel =
-          typeof primaryRoute.durationMillis === 'number'
-            ? formatDurationLabel(primaryRoute.durationMillis)
-            : '';
-
-        if (distanceLabel || durationLabel) {
-          onRouteMetrics({ distanceLabel, durationLabel });
-        } else {
-          onRouteMetrics(null);
+            if (primaryRoute.viewport) {
+              (map as unknown as { fitBounds: (b: unknown, pad?: number) => void }).fitBounds(
+                primaryRoute.viewport,
+                44
+              );
+            } else {
+              fitFullRoute(parsedPath);
+            }
+            return;
+          }
         }
       } catch (err) {
         if (cancelled) return;
         const msg = err instanceof Error ? err.message : String(err ?? '');
         notifyQuotaIfDetected(msg);
-        setRoutePath([]);
-        onRouteMetrics(null);
-        fitOriginAndDestination();
+      }
+
+      // Tier 2: Google Maps DirectionsService fallback
+      try {
+        const DirectionsCtor =
+          (routesLib as unknown as { DirectionsService?: MapsGoogleNamespace['DirectionsService'] } | null)
+            ?.DirectionsService ?? getGoogleMapsNs()?.DirectionsService;
+
+        if (DirectionsCtor) {
+          const directionsService = new DirectionsCtor();
+          const dirResp = await directionsService.route({
+            origin,
+            destination,
+            travelMode: 'DRIVING',
+          });
+          if (cancelled) return;
+          const firstRoute = dirResp?.routes?.[0];
+          const parsedPath = (firstRoute?.overview_path ?? [])
+            .map(toLatLngPoint)
+            .filter((pt): pt is LatLngPoint => pt !== null);
+          if (firstRoute && parsedPath.length >= 2) {
+            const leg = firstRoute.legs?.[0];
+            const distMeters =
+              leg?.distance?.value ?? haversineKm(origin, destination) * 1000;
+            const durMs =
+              typeof leg?.duration?.value === 'number'
+                ? leg.duration.value * 1000
+                : Math.max(8 * 60_000, Math.round((distMeters / 1000 / 32) * 3_600_000));
+
+            setRoutePath(parsedPath);
+            setRouteDurationMs(durMs);
+            onRouteMetrics({
+              distanceMeters: distMeters,
+              durationMillis: durMs,
+              distanceLabel: formatDistanceLabel(distMeters),
+              durationLabel: formatDurationLabel(durMs),
+              source: 'directions',
+            });
+
+            if (firstRoute.bounds) {
+              (map as unknown as { fitBounds: (b: unknown, pad?: number) => void }).fitBounds(
+                firstRoute.bounds,
+                44
+              );
+            } else {
+              fitFullRoute(parsedPath);
+            }
+            return;
+          }
+        }
+      } catch (err) {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : String(err ?? '');
+        notifyQuotaIfDetected(msg);
+      }
+
+      // Tier 3: Smooth geodesic route fallback
+      if (!cancelled) {
+        applyFallbackCurve();
       }
     };
 
@@ -311,46 +549,153 @@ function OrderRouteLayer({
 
     return () => {
       cancelled = true;
-      activePolylines.forEach((p) => p.setMap(null));
     };
-  }, [map, routesLib, origin, destination, onRouteMetrics]);
+  }, [map, routesLib, origin, destination, onRouteMetrics, fitFullRoute]);
 
-  const courierPosition = useMemo<LatLngPoint | null>(() => {
-    if (!origin) return null;
-    if (statusStep === 1) return origin;
-    if (statusStep === 4) return destination;
+  // Sample real-time courier position, heading, completed & remaining path
+  const sampled = useMemo(() => {
+    const progress = computeLiveCourierProgress(
+      orderNumber,
+      statusStep,
+      elapsedSeconds
+    );
+    const sample = samplePathAtFraction(routePath, progress);
+    return { progress, sample };
+  }, [orderNumber, statusStep, elapsedSeconds, routePath]);
 
-    const fraction = statusStep === 2 ? 0.36 : 0.78;
-    if (routePath.length >= 2) {
-      const idx = Math.min(
-        routePath.length - 1,
-        Math.max(1, Math.round((routePath.length - 1) * fraction))
-      );
-      return routePath[idx];
+  // Draw & live-update dual-tone Google Maps Polylines (completed solid cyan + remaining dashed slate)
+  useEffect(() => {
+    if (!map) return;
+    const mapsNs = getGoogleMapsNs();
+    if (!mapsNs?.Polyline) return;
+
+    if (!completedLineRef.current) {
+      completedLineRef.current = new mapsNs.Polyline({
+        map,
+        strokeColor: statusStep === 4 ? '#059669' : '#0284C7',
+        strokeOpacity: 0.95,
+        strokeWeight: 4.5,
+        zIndex: 2,
+      });
     }
 
-    return {
-      lat: origin.lat + (destination.lat - origin.lat) * fraction,
-      lng: origin.lng + (destination.lng - origin.lng) * fraction,
+    if (!remainingLineRef.current) {
+      remainingLineRef.current = new mapsNs.Polyline({
+        map,
+        strokeColor: '#64748B',
+        strokeOpacity: 0,
+        strokeWeight: 3.5,
+        zIndex: 1,
+        icons: [
+          {
+            icon: {
+              path: 'M 0,-1 0,1',
+              strokeOpacity: 0.72,
+              strokeColor: '#475569',
+              scale: 3,
+            },
+            offset: '0',
+            repeat: '12px',
+          },
+        ],
+      });
+    }
+
+    return () => {
+      completedLineRef.current?.setMap(null);
+      completedLineRef.current = null;
+      remainingLineRef.current?.setMap(null);
+      remainingLineRef.current = null;
     };
-  }, [origin, destination, routePath, statusStep]);
+  }, [map, statusStep]);
+
+  useEffect(() => {
+    if (!sampled.sample) return;
+    completedLineRef.current?.setPath(sampled.sample.completedPath);
+    remainingLineRef.current?.setPath(
+      statusStep === 4 ? [] : sampled.sample.remainingPath
+    );
+  }, [sampled.sample, statusStep]);
+
+  // Fit bounds when user clicks "Fit Route"
+  useEffect(() => {
+    if (fitTrigger === 0) return;
+    const pts = sampled.sample
+      ? [origin, sampled.sample.position, destination]
+      : [origin, destination];
+    fitFullRoute(pts);
+  }, [fitTrigger, fitFullRoute, origin, destination, sampled.sample]);
+
+  // Smoothly pan camera to follow live courier when Follow mode is enabled
+  useEffect(() => {
+    if (!map || !followCourier || !sampled.sample || !isLiveActive) return;
+    map.panTo(sampled.sample.position);
+    const currentZoom = map.getZoom?.() ?? 12;
+    if (currentZoom < 13) {
+      map.setZoom(13);
+    }
+  }, [map, followCourier, sampled.sample, isLiveActive]);
+
+  // Publish live telemetry up to parent card
+  useEffect(() => {
+    if (!sampled.sample || !isLiveActive) {
+      onTelemetryUpdate(null);
+      return;
+    }
+
+    const remainingFraction = Math.max(0.02, 1 - sampled.progress);
+    const remainingMs = Math.max(60_000, Math.round(routeDurationMs * remainingFraction));
+    const remainingMins = Math.max(1, Math.round(remainingMs / 60_000));
+    const speedKmh = computeLiveSpeedKmh(statusStep, elapsedSeconds);
+
+    onTelemetryUpdate({
+      position: sampled.sample.position,
+      heading: sampled.sample.heading,
+      progressPct: Math.min(99, Math.max(1, Math.round(sampled.progress * 100))),
+      remainingDistanceLabel: formatDistanceLabel(
+        sampled.sample.remainingDistanceMeters
+      ),
+      remainingDurationLabel: formatDurationLabel(remainingMs),
+      etaClockTime: formatEtaArrivalTime(remainingMins),
+      speedKmh,
+      secondsSincePing,
+    });
+  }, [
+    sampled,
+    isLiveActive,
+    routeDurationMs,
+    statusStep,
+    elapsedSeconds,
+    secondsSincePing,
+    onTelemetryUpdate,
+  ]);
+
+  const courierPosition = sampled.sample?.position ?? origin;
+  const courierHeading = sampled.sample?.heading ?? 0;
 
   return (
     <>
-      {origin && (
-        <AdvancedMarker position={origin} title={`Dispatch Hub: ${originLabel}`}>
-          <Pin
-            background="#1E293B"
-            borderColor="#FFFFFF"
-            glyphColor="#FFFFFF"
-            scale={0.85}
-          />
-        </AdvancedMarker>
-      )}
+      {/* Regional Dispatch Hub Marker */}
+      <AdvancedMarker
+        position={origin}
+        title={`Dispatch Hub: ${originLabel}`}
+        onClick={() => setSelectedMarker((prev) => (prev === 'hub' ? null : 'hub'))}
+      >
+        <Pin
+          background="#1E293B"
+          borderColor="#FFFFFF"
+          glyphColor="#FFFFFF"
+          scale={0.85}
+        />
+      </AdvancedMarker>
 
+      {/* Delivery Destination Marker */}
       <AdvancedMarker
         position={destination}
         title={`Delivery Destination: ${destinationLabel}`}
+        onClick={() =>
+          setSelectedMarker((prev) => (prev === 'destination' ? null : 'destination'))
+        }
       >
         <Pin
           background={statusStep === 4 ? '#059669' : '#0F172A'}
@@ -360,22 +705,81 @@ function OrderRouteLayer({
         />
       </AdvancedMarker>
 
-      {courierPosition && (statusStep === 2 || statusStep === 3) && (
+      {/* Real-Time Animated Courier Marker (Active Orders) */}
+      {isLiveActive && (
         <AdvancedMarker
           position={courierPosition}
-          title={
-            statusStep === 3
-              ? 'Courier Out for Delivery'
-              : 'Package in Transit'
+          zIndex={10}
+          title={`${courierProfile.name} · ${courierProfile.vehicleType}`}
+          onClick={() =>
+            setSelectedMarker((prev) => (prev === 'courier' ? null : 'courier'))
           }
         >
-          <Pin
-            background="#0284C7"
-            borderColor="#FFFFFF"
-            glyphColor="#FFFFFF"
-            scale={1.05}
-          />
+          <div
+            className={`courier-live-marker${isLivePaused ? ' is-paused' : ''}`}
+            role="button"
+            aria-label={`Live courier ${courierProfile.name}`}
+          >
+            {!isLivePaused && <span className="courier-live-pulse" aria-hidden="true" />}
+            <span
+              className="courier-live-heading-ring"
+              style={{ transform: `rotate(${Math.round(courierHeading)}deg)` }}
+              aria-hidden="true"
+            >
+              <span className="courier-live-heading-tip" />
+            </span>
+            <span className="courier-live-badge">
+              <Truck size={14} aria-hidden="true" />
+            </span>
+          </div>
         </AdvancedMarker>
+      )}
+
+      {/* Interactive Google Maps InfoWindows */}
+      {selectedMarker === 'courier' && isLiveActive && (
+        <InfoWindow
+          position={courierPosition}
+          pixelOffset={[0, -24]}
+          onCloseClick={() => setSelectedMarker(null)}
+        >
+          <div className="order-map-infowindow">
+            <strong>{courierProfile.name}</strong>
+            <span>
+              {courierProfile.vehicleType} · {courierProfile.vehiclePlate}
+            </span>
+            <span className="tabular-nums">
+              GPS: {formatCoordinates(courierPosition)}
+            </span>
+          </div>
+        </InfoWindow>
+      )}
+
+      {selectedMarker === 'hub' && (
+        <InfoWindow
+          position={origin}
+          pixelOffset={[0, -28]}
+          onCloseClick={() => setSelectedMarker(null)}
+        >
+          <div className="order-map-infowindow">
+            <strong>Regional Dispatch Hub</strong>
+            <span>{originLabel}</span>
+          </div>
+        </InfoWindow>
+      )}
+
+      {selectedMarker === 'destination' && (
+        <InfoWindow
+          position={destination}
+          pixelOffset={[0, -30]}
+          onCloseClick={() => setSelectedMarker(null)}
+        >
+          <div className="order-map-infowindow">
+            <strong>
+              {statusStep === 4 ? 'Delivered Destination' : 'Delivery Address'}
+            </strong>
+            <span>{destinationLabel}</span>
+          </div>
+        </InfoWindow>
       )}
     </>
   );
@@ -384,9 +788,11 @@ function OrderRouteLayer({
 export function OrderTrackingPanel({
   orders,
   formatPrice,
+  focusedOrderNumber,
+  isVisible = true,
 }: OrderTrackingPanelProps) {
-  const [selectedOrderNumber, setSelectedOrderNumber] = useState<string>(
-    orders[0]?.orderNumber ?? ''
+  const [selectedOrderNumber, setSelectedOrderNumber] = useState<string>(() =>
+    focusedOrderNumber || pickDefaultOrderNumber(orders)
   );
   const [previewStep, setPreviewStep] = useState<TrackingStep | null>(null);
 
@@ -397,24 +803,39 @@ export function OrderTrackingPanel({
     () => Boolean((import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)?.trim())
   );
 
-  const [destinationGeo, setDestinationGeo] = useState<GeocodeResult | null>(
+  const [destinationGeo, setDestinationGeo] = useState<GeocodeResult | null>(null);
+  const [originGeo, setOriginGeo] = useState<GeocodeResult | null>(null);
+  const [needsClientGeocode, setNeedsClientGeocode] = useState<boolean>(false);
+  const [geoLoading, setGeoLoading] = useState<boolean>(false);
+  const [geoUnavailableReason, setGeoUnavailableReason] = useState<string | null>(
     null
   );
-  const [originGeo, setOriginGeo] = useState<GeocodeResult | null>(null);
-  const [geoLoading, setGeoLoading] = useState<boolean>(false);
-  const [geoUnavailableReason, setGeoUnavailableReason] = useState<
-    string | null
-  >(null);
   const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
+  const [liveTelemetry, setLiveTelemetry] = useState<LiveCourierTelemetry | null>(
+    null
+  );
+  const [followCourier, setFollowCourier] = useState<boolean>(false);
+  const [isLivePaused, setIsLivePaused] = useState<boolean>(false);
+  const [fitTrigger, setFitTrigger] = useState<number>(0);
 
-  // Keep latest order selected by default when orders list changes
+  // Sync external focusedOrderNumber when user clicks "Live Map" on a specific order card
+  useEffect(() => {
+    if (!focusedOrderNumber) return;
+    if (orders.some((o) => o.orderNumber === focusedOrderNumber)) {
+      setSelectedOrderNumber(focusedOrderNumber);
+      setPreviewStep(null);
+      setFollowCourier(false);
+    }
+  }, [focusedOrderNumber, orders]);
+
+  // Keep a valid order selected when orders list updates
   useEffect(() => {
     if (orders.length === 0) return;
     const stillExists = orders.some(
       (o) => o.orderNumber === selectedOrderNumber
     );
     if (!stillExists) {
-      setSelectedOrderNumber(orders[0].orderNumber);
+      setSelectedOrderNumber(pickDefaultOrderNumber(orders));
       setPreviewStep(null);
     }
   }, [orders, selectedOrderNumber]);
@@ -425,6 +846,8 @@ export function OrderTrackingPanel({
       orders.find((o) => o.orderNumber === selectedOrderNumber) ?? orders[0]
     );
   }, [orders, selectedOrderNumber]);
+
+  const isCancelledOrder = activeOrder?.orderState === 'cancelled';
 
   // Resolve Maps API key from server config if not injected into Vite env
   useEffect(() => {
@@ -450,14 +873,18 @@ export function OrderTrackingPanel({
     return () => controller.abort();
   }, [mapsApiKey]);
 
-  // Geocode active order shipping address and regional fulfillment dispatch center via server proxy
+  // Geocode active order shipping address and regional fulfillment dispatch hub
   useEffect(() => {
-    if (!activeOrder || !mapsConfigLoaded) return;
+    if (!activeOrder || !mapsConfigLoaded || isCancelledOrder) return;
     if (!mapsApiKey) {
       setDestinationGeo(null);
       setOriginGeo(null);
+      setNeedsClientGeocode(false);
       setRouteMetrics(null);
-      setGeoUnavailableReason('Live map preview is unavailable right now.');
+      setLiveTelemetry(null);
+      setGeoUnavailableReason(
+        'Configure VITE_GOOGLE_MAPS_API_KEY to enable live Google Maps courier tracking.'
+      );
       return;
     }
 
@@ -465,7 +892,9 @@ export function OrderTrackingPanel({
     if (!address) {
       setDestinationGeo(null);
       setOriginGeo(null);
+      setNeedsClientGeocode(false);
       setRouteMetrics(null);
+      setLiveTelemetry(null);
       setGeoUnavailableReason('No shipping address on file for map tracking.');
       return;
     }
@@ -473,7 +902,9 @@ export function OrderTrackingPanel({
     const controller = new AbortController();
     setGeoLoading(true);
     setGeoUnavailableReason(null);
+    setNeedsClientGeocode(false);
     setRouteMetrics(null);
+    setLiveTelemetry(null);
 
     const resolveLocations = async () => {
       try {
@@ -484,24 +915,23 @@ export function OrderTrackingPanel({
           setDestinationGeo(null);
           setOriginGeo(null);
           setGeoUnavailableReason(
-            'Live map tracking is paused due to Maps demo quota limits.'
+            'Live map tracking is paused due to Google Maps quota limits.'
           );
           return;
         }
 
         if (!destResp.data) {
+          // Trigger browser-side Google Maps Geocoder fallback using VITE_GOOGLE_MAPS_API_KEY
           setDestinationGeo(null);
           setOriginGeo(null);
-          setGeoUnavailableReason(
-            'Unable to pin this shipping address on the map.'
-          );
+          setNeedsClientGeocode(true);
           return;
         }
 
         const dest = destResp.data;
         setDestinationGeo(dest);
 
-        // Resolve a real regional dispatch hub in the same metro/state via Geocoding v4
+        // Resolve a real regional dispatch hub in the same metro/state
         const hubQueries: string[] = [];
         if (dest.locality && dest.administrativeArea) {
           hubQueries.push(
@@ -528,14 +958,30 @@ export function OrderTrackingPanel({
         }
 
         if (!controller.signal.aborted) {
-          setOriginGeo(resolvedOrigin);
+          if (resolvedOrigin) {
+            setOriginGeo(resolvedOrigin);
+          } else {
+            // Ensure active orders always have a realistic regional dispatch hub nearby
+            setOriginGeo({
+              location: buildNearbyHubFallback(
+                dest.location,
+                activeOrder.orderNumber
+              ),
+              formattedAddress: dest.locality
+                ? `Waterholic ${dest.locality} Dispatch Hub`
+                : 'Waterholic Regional Fulfillment Hub',
+              locality: dest.locality,
+              administrativeArea: dest.administrativeArea,
+              regionCode: dest.regionCode,
+            });
+          }
         }
       } catch (err) {
         if (controller.signal.aborted) return;
         if (err instanceof Error && err.name === 'AbortError') return;
         setDestinationGeo(null);
         setOriginGeo(null);
-        setGeoUnavailableReason('Unable to load live delivery map right now.');
+        setNeedsClientGeocode(true);
       } finally {
         if (!controller.signal.aborted) {
           setGeoLoading(false);
@@ -545,7 +991,47 @@ export function OrderTrackingPanel({
 
     void resolveLocations();
     return () => controller.abort();
-  }, [activeOrder, mapsApiKey, mapsConfigLoaded]);
+  }, [activeOrder, mapsApiKey, mapsConfigLoaded, isCancelledOrder]);
+
+  const handleClientGeocodeResolved = useCallback(
+    (dest: GeocodeResult, origin: GeocodeResult) => {
+      setDestinationGeo(dest);
+      setOriginGeo(origin);
+      setNeedsClientGeocode(false);
+      setGeoUnavailableReason(null);
+    },
+    []
+  );
+
+  const handleClientGeocodeFailed = useCallback((reason: string) => {
+    setNeedsClientGeocode(false);
+    setGeoUnavailableReason(reason);
+  }, []);
+
+  const courierProfile = useMemo(
+    () =>
+      getCourierProfile(
+        activeOrder?.orderNumber ?? 'WH-0001',
+        activeOrder?.deliverySpeed
+      ),
+    [activeOrder?.orderNumber, activeOrder?.deliverySpeed]
+  );
+
+  const activeOrderCount = useMemo(
+    () => orders.filter((o) => o.orderState !== 'cancelled' && o.statusStep < 4).length,
+    [orders]
+  );
+
+  const resolvedOriginPoint = useMemo<LatLngPoint | null>(() => {
+    if (originGeo?.location) return originGeo.location;
+    if (destinationGeo?.location && activeOrder) {
+      return buildNearbyHubFallback(
+        destinationGeo.location,
+        activeOrder.orderNumber
+      );
+    }
+    return null;
+  }, [originGeo, destinationGeo, activeOrder]);
 
   if (!activeOrder) return null;
 
@@ -553,8 +1039,10 @@ export function OrderTrackingPanel({
   const activeStage =
     ORDER_TRACKING_STAGES.find((s) => s.step === effectiveStep) ??
     ORDER_TRACKING_STAGES[0];
-  const progressPct = ((effectiveStep - 1) / (ORDER_TRACKING_STAGES.length - 1)) * 100;
+  const progressPct =
+    ((effectiveStep - 1) / (ORDER_TRACKING_STAGES.length - 1)) * 100;
   const isLatestOrder = activeOrder.orderNumber === orders[0]?.orderNumber;
+  const isLiveCourierActive = !isCancelledOrder && effectiveStep < 4;
 
   const renderStageIcon = (step: TrackingStep, done: boolean, active: boolean) => {
     if (done && !active) return <Check size={13} aria-hidden="true" />;
@@ -574,11 +1062,16 @@ export function OrderTrackingPanel({
     <section
       className="order-tracking-panel"
       aria-label="Live order tracking"
+      data-testid="order-tracking-panel"
     >
       <div className="order-tracking-head">
         <div>
           <span className="order-tracking-kicker">
-            {isLatestOrder ? 'Latest Order Tracking' : 'Order Tracking'}
+            {isLiveCourierActive
+              ? 'Live Courier GPS Tracking'
+              : isLatestOrder
+                ? 'Latest Order Tracking'
+                : 'Order Tracking'}
           </span>
           <h3 className="order-tracking-title tabular-nums">
             Order #{activeOrder.orderNumber}
@@ -589,16 +1082,28 @@ export function OrderTrackingPanel({
               activeOrder.paymentMethod,
               activeOrder.paymentSummary
             )}{' '}
-            · <strong className="tabular-nums">{formatPrice(activeOrder.total)}</strong>
+            ·{' '}
+            <strong className="tabular-nums">
+              {formatPrice(activeOrder.total)}
+            </strong>
           </p>
         </div>
 
         <div className="order-tracking-status-col">
-          <span
-            className={`order-tracking-status-tag is-step-${effectiveStep}`}
-          >
-            {activeStage.label}
-          </span>
+          {isCancelledOrder ? (
+            <span className="order-tracking-status-tag is-cancelled">
+              Cancelled
+            </span>
+          ) : (
+            <span
+              className={`order-tracking-status-tag is-step-${effectiveStep}`}
+            >
+              {isLiveCourierActive && (
+                <span className="order-live-dot" aria-hidden="true" />
+              )}
+              {activeStage.label}
+            </span>
+          )}
           {orders.length > 1 && (
             <select
               className="order-tracking-select"
@@ -607,157 +1112,347 @@ export function OrderTrackingPanel({
               onChange={(e) => {
                 setSelectedOrderNumber(e.target.value);
                 setPreviewStep(null);
+                setFollowCourier(false);
               }}
             >
-              {orders.map((order, idx) => (
-                <option key={order.orderNumber} value={order.orderNumber}>
-                  {idx === 0 ? `Latest · #${order.orderNumber}` : `#${order.orderNumber}`}
-                </option>
-              ))}
+              {orders.map((order, idx) => {
+                const isActive =
+                  order.orderState !== 'cancelled' && order.statusStep < 4;
+                const tag =
+                  order.orderState === 'cancelled'
+                    ? 'Cancelled'
+                    : isActive
+                      ? 'Live'
+                      : 'Delivered';
+                return (
+                  <option key={order.orderNumber} value={order.orderNumber}>
+                    {idx === 0
+                      ? `Latest · #${order.orderNumber} (${tag})`
+                      : `#${order.orderNumber} (${tag})`}
+                  </option>
+                );
+              })}
             </select>
           )}
         </div>
       </div>
 
-      {/* Current Stage Summary Banner */}
-      <div className="order-tracking-headline-bar">
-        <div className="order-tracking-headline-copy">
-          <strong>{activeStage.headline}</strong>
-          <span>{activeStage.detail}</span>
-        </div>
-        {previewStep !== null && previewStep !== activeOrder.statusStep && (
-          <button
-            type="button"
-            className="order-tracking-reset-btn"
-            onClick={() => setPreviewStep(null)}
-          >
-            <RotateCcw size={12} aria-hidden="true" />
-            Live status
-          </button>
-        )}
-      </div>
-
-      {/* 4-Stage Visual Progress Timeline */}
-      <div className="order-timeline" role="list" aria-label="Order progress timeline">
-        <div className="order-timeline-rail" aria-hidden="true">
-          <div
-            className="order-timeline-rail-fill"
-            style={{ width: `${progressPct}%` }}
-          />
-        </div>
-        {ORDER_TRACKING_STAGES.map((stage) => {
-          const isDone = stage.step <= effectiveStep;
-          const isCurrent = stage.step === effectiveStep;
-          return (
-            <button
-              key={stage.step}
-              type="button"
-              role="listitem"
-              className={`order-timeline-node${isDone ? ' is-done' : ''}${isCurrent ? ' is-current' : ''}`}
-              aria-current={isCurrent ? 'step' : undefined}
-              onClick={() => setPreviewStep(stage.step)}
-              title={`Inspect "${stage.label}" stage`}
-            >
-              <span className="order-timeline-dot">
-                {renderStageIcon(stage.step, isDone, isCurrent)}
-              </span>
-              <span className="order-timeline-label">{stage.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Map-Based Delivery Tracking */}
-      <div className="order-tracking-map-block">
-        <div className="order-tracking-map-meta">
-          <span className="order-tracking-map-heading">
-            <Navigation size={13} aria-hidden="true" />
-            Delivery Route Map
-          </span>
-          {routeMetrics && (
-            <span className="order-tracking-route-stats tabular-nums">
-              {routeMetrics.distanceLabel}
-              {routeMetrics.distanceLabel && routeMetrics.durationLabel ? ' · ' : ''}
-              {routeMetrics.durationLabel ? `~${routeMetrics.durationLabel} courier route` : ''}
-            </span>
-          )}
-        </div>
-
-        {geoLoading ? (
-          <div className="order-tracking-map-fallback" aria-busy="true">
-            <MapPin size={16} aria-hidden="true" />
-            <span>Locating shipment route on Google Maps…</span>
-          </div>
-        ) : mapsApiKey && destinationGeo ? (
-          <>
-            <div className="order-tracking-map-shell">
-              <APIProvider
-                apiKey={mapsApiKey}
-                libraries={['marker', 'routes']}
-                language="en"
-              >
-                <GoogleMap
-                  mapId="DEMO_MAP_ID"
-                  defaultCenter={destinationGeo.location}
-                  defaultZoom={12}
-                  gestureHandling="cooperative"
-                  disableDefaultUI={true}
-                  zoomControl={true}
-                  internalUsageAttributionIds={[
-                    'gmp_mcp_codeassist_v1_aistudio',
-                  ]}
-                  style={{ width: '100%', height: '100%' }}
-                >
-                  <OrderRouteLayer
-                    origin={originGeo?.location ?? null}
-                    destination={destinationGeo.location}
-                    statusStep={effectiveStep}
-                    originLabel={originGeo?.formattedAddress || 'Regional Hub'}
-                    destinationLabel={destinationGeo.formattedAddress}
-                    onRouteMetrics={setRouteMetrics}
-                  />
-                </GoogleMap>
-              </APIProvider>
-            </div>
-            <div className="order-tracking-map-legend">
-              {originGeo && (
-                <span>
-                  <i className="legend-swatch is-hub" aria-hidden="true" />
-                  Dispatch Hub
-                </span>
-              )}
-              {(effectiveStep === 2 || effectiveStep === 3) && originGeo && (
-                <span>
-                  <i className="legend-swatch is-courier" aria-hidden="true" />
-                  Courier
-                </span>
-              )}
-              <span>
-                <i
-                  className={`legend-swatch ${effectiveStep === 4 ? 'is-delivered' : 'is-dest'}`}
-                  aria-hidden="true"
-                />
-                Destination
-              </span>
-            </div>
-          </>
-        ) : (
-          <div className="order-tracking-map-fallback">
-            <MapPin size={16} aria-hidden="true" />
+      {isCancelledOrder ? (
+        <div className="order-tracking-cancelled-box">
+          <XCircle size={16} aria-hidden="true" />
+          <div>
+            <strong>
+              Shipment cancelled
+              {activeOrder.cancelledAt ? ` · ${activeOrder.cancelledAt}` : ''}
+            </strong>
             <span>
-              {geoUnavailableReason ||
-                'Map preview unavailable — timeline tracking remains active.'}
+              {activeOrder.cancellationReason ||
+                'Courier dispatch has been halted for this order.'}
+              {activeOrderCount > 0
+                ? ' Switch to an active order above to view live courier GPS.'
+                : ''}
             </span>
           </div>
-        )}
-
-        <div className="order-tracking-destination-row">
-          <MapPin size={13} aria-hidden="true" />
-          <span>
-            {destinationGeo?.formattedAddress || activeOrder.address}
-          </span>
         </div>
-      </div>
+      ) : (
+        <>
+          {/* Current Stage Summary Banner */}
+          <div className="order-tracking-headline-bar">
+            <div className="order-tracking-headline-copy">
+              <strong>{activeStage.headline}</strong>
+              <span>{activeStage.detail}</span>
+            </div>
+            {previewStep !== null && previewStep !== activeOrder.statusStep && (
+              <button
+                type="button"
+                className="order-tracking-reset-btn"
+                onClick={() => setPreviewStep(null)}
+              >
+                <RotateCcw size={12} aria-hidden="true" />
+                Live status
+              </button>
+            )}
+          </div>
+
+          {/* 4-Stage Visual Progress Timeline */}
+          <div
+            className="order-timeline"
+            role="list"
+            aria-label="Order progress timeline"
+          >
+            <div className="order-timeline-rail" aria-hidden="true">
+              <div
+                className="order-timeline-rail-fill"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+            {ORDER_TRACKING_STAGES.map((stage) => {
+              const isDone = stage.step <= effectiveStep;
+              const isCurrent = stage.step === effectiveStep;
+              return (
+                <button
+                  key={stage.step}
+                  type="button"
+                  role="listitem"
+                  className={`order-timeline-node${isDone ? ' is-done' : ''}${isCurrent ? ' is-current' : ''}`}
+                  aria-current={isCurrent ? 'step' : undefined}
+                  onClick={() => setPreviewStep(stage.step)}
+                  title={`Inspect "${stage.label}" stage`}
+                >
+                  <span className="order-timeline-dot">
+                    {renderStageIcon(stage.step, isDone, isCurrent)}
+                  </span>
+                  <span className="order-timeline-label">{stage.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Real-Time Google Maps Delivery Courier Visualization */}
+          <div className="order-tracking-map-block">
+            <div className="order-tracking-map-meta">
+              <span className="order-tracking-map-heading">
+                <Navigation size={13} aria-hidden="true" />
+                {isLiveCourierActive
+                  ? 'Real-Time Courier Map'
+                  : 'Delivery Route Map'}
+              </span>
+              {liveTelemetry && isLiveCourierActive ? (
+                <span className="order-tracking-route-stats tabular-nums">
+                  {liveTelemetry.remainingDistanceLabel} left · ETA{' '}
+                  <strong>{liveTelemetry.etaClockTime}</strong>
+                </span>
+              ) : routeMetrics ? (
+                <span className="order-tracking-route-stats tabular-nums">
+                  {routeMetrics.distanceLabel}
+                  {routeMetrics.distanceLabel && routeMetrics.durationLabel
+                    ? ' · '
+                    : ''}
+                  {routeMetrics.durationLabel
+                    ? `~${routeMetrics.durationLabel} courier route`
+                    : ''}
+                </span>
+              ) : null}
+            </div>
+
+            {geoLoading ? (
+              <div className="order-tracking-map-fallback" aria-busy="true">
+                <MapPin size={16} aria-hidden="true" />
+                <span>Locking onto courier GPS on Google Maps…</span>
+              </div>
+            ) : mapsApiKey && needsClientGeocode && isVisible ? (
+              <div className="order-tracking-map-fallback" aria-busy="true">
+                <APIProvider
+                  apiKey={mapsApiKey}
+                  libraries={['geocoding', 'marker', 'routes']}
+                  language="en"
+                >
+                  <ClientGeocodeFallback
+                    address={activeOrder.address}
+                    orderNumber={activeOrder.orderNumber}
+                    onResolved={handleClientGeocodeResolved}
+                    onFailed={handleClientGeocodeFailed}
+                  />
+                </APIProvider>
+                <MapPin size={16} aria-hidden="true" />
+                <span>Resolving delivery address with Google Maps…</span>
+              </div>
+            ) : mapsApiKey && destinationGeo && resolvedOriginPoint && isVisible ? (
+              <>
+                <div className="order-tracking-map-shell">
+                  {/* Floating Live Status & Map Camera Controls */}
+                  <div className="order-map-overlay-top">
+                    {isLiveCourierActive ? (
+                      <button
+                        type="button"
+                        className={`order-map-live-pill${isLivePaused ? ' is-paused' : ''}`}
+                        onClick={() => setIsLivePaused((prev) => !prev)}
+                        title={
+                          isLivePaused
+                            ? 'Resume live courier GPS updates'
+                            : 'Pause live courier GPS updates'
+                        }
+                      >
+                        <Radio size={11} aria-hidden="true" />
+                        <span>{isLivePaused ? 'PAUSED' : 'LIVE GPS'}</span>
+                        {isLivePaused ? (
+                          <Play size={10} aria-hidden="true" />
+                        ) : (
+                          <Pause size={10} aria-hidden="true" />
+                        )}
+                      </button>
+                    ) : (
+                      <span className="order-map-live-pill is-delivered">
+                        <CheckCircle2 size={11} aria-hidden="true" />
+                        <span>DELIVERED</span>
+                      </span>
+                    )}
+
+                    <div className="order-map-control-group">
+                      {isLiveCourierActive && (
+                        <button
+                          type="button"
+                          className={`order-map-ctrl-btn${followCourier ? ' is-active' : ''}`}
+                          onClick={() => setFollowCourier((prev) => !prev)}
+                          title="Auto-pan map to follow live courier"
+                        >
+                          <Crosshair size={12} aria-hidden="true" />
+                          <span>Follow</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="order-map-ctrl-btn"
+                        onClick={() => {
+                          setFollowCourier(false);
+                          setFitTrigger((n) => n + 1);
+                        }}
+                        title="Fit full delivery route"
+                      >
+                        <Maximize2 size={12} aria-hidden="true" />
+                        <span>Fit</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <APIProvider
+                    apiKey={mapsApiKey}
+                    libraries={['marker', 'routes', 'geocoding']}
+                    language="en"
+                  >
+                    <GoogleMap
+                      mapId="DEMO_MAP_ID"
+                      defaultCenter={destinationGeo.location}
+                      defaultZoom={12}
+                      gestureHandling="cooperative"
+                      disableDefaultUI={true}
+                      zoomControl={true}
+                      internalUsageAttributionIds={[
+                        'gmp_mcp_codeassist_v1_aistudio',
+                      ]}
+                      style={{ width: '100%', height: '100%' }}
+                    >
+                      <OrderRouteLayer
+                        orderNumber={activeOrder.orderNumber}
+                        origin={resolvedOriginPoint}
+                        destination={destinationGeo.location}
+                        statusStep={effectiveStep}
+                        originLabel={
+                          originGeo?.formattedAddress ||
+                          'Waterholic Regional Fulfillment Hub'
+                        }
+                        destinationLabel={destinationGeo.formattedAddress}
+                        courierProfile={courierProfile}
+                        isLiveActive={isLiveCourierActive}
+                        isLivePaused={isLivePaused}
+                        followCourier={followCourier}
+                        fitTrigger={fitTrigger}
+                        onRouteMetrics={setRouteMetrics}
+                        onTelemetryUpdate={setLiveTelemetry}
+                      />
+                    </GoogleMap>
+                  </APIProvider>
+                </div>
+
+                {/* Real-Time Courier Telemetry HUD (Active Orders) */}
+                {isLiveCourierActive && liveTelemetry && (
+                  <div
+                    className="order-courier-telemetry"
+                    aria-label="Live delivery courier details"
+                  >
+                    <div className="order-courier-identity">
+                      <span
+                        className="order-courier-avatar"
+                        aria-hidden="true"
+                      >
+                        {courierProfile.initials}
+                      </span>
+                      <div className="order-courier-copy">
+                        <div className="order-courier-name-row">
+                          <strong>{courierProfile.name}</strong>
+                          <span className="order-courier-rating tabular-nums">
+                            <Star size={10} aria-hidden="true" />
+                            {courierProfile.rating}
+                          </span>
+                        </div>
+                        <span className="order-courier-vehicle">
+                          {courierProfile.vehicleType} ·{' '}
+                          <span className="tabular-nums">
+                            {courierProfile.vehiclePlate}
+                          </span>
+                        </span>
+                      </div>
+                      <span className="order-courier-pct-badge tabular-nums">
+                        {liveTelemetry.progressPct}% en route
+                      </span>
+                    </div>
+
+                    <div className="order-courier-metrics-row tabular-nums">
+                      <span className="order-courier-metric">
+                        <Clock size={12} aria-hidden="true" />
+                        <span>
+                          ETA {liveTelemetry.remainingDurationLabel} (
+                          {liveTelemetry.etaClockTime})
+                        </span>
+                      </span>
+                      <span className="order-courier-metric">
+                        <Gauge size={12} aria-hidden="true" />
+                        <span>{liveTelemetry.speedKmh} km/h</span>
+                      </span>
+                      <span className="order-courier-metric is-gps">
+                        <Radio size={11} aria-hidden="true" />
+                        <span>
+                          {isLivePaused
+                            ? `Synced ${liveTelemetry.secondsSincePing}s ago`
+                            : 'Live GPS'}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="order-tracking-map-legend">
+                  <span>
+                    <i className="legend-swatch is-hub" aria-hidden="true" />
+                    Dispatch Hub
+                  </span>
+                  {isLiveCourierActive && (
+                    <span>
+                      <i
+                        className="legend-swatch is-courier"
+                        aria-hidden="true"
+                      />
+                      Live Courier
+                    </span>
+                  )}
+                  <span>
+                    <i
+                      className={`legend-swatch ${effectiveStep === 4 ? 'is-delivered' : 'is-dest'}`}
+                      aria-hidden="true"
+                    />
+                    Destination
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="order-tracking-map-fallback">
+                <MapPin size={16} aria-hidden="true" />
+                <span>
+                  {geoUnavailableReason ||
+                    'Map preview unavailable — timeline tracking remains active.'}
+                </span>
+              </div>
+            )}
+
+            <div className="order-tracking-destination-row">
+              <MapPin size={13} aria-hidden="true" />
+              <span>
+                {destinationGeo?.formattedAddress || activeOrder.address}
+              </span>
+            </div>
+          </div>
+        </>
+      )}
     </section>
   );
 }

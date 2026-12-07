@@ -47,6 +47,7 @@ import {
   Loader2,
   LogIn,
   LogOut,
+  Navigation,
   RotateCcw,
   Share2,
   ShieldCheck,
@@ -274,6 +275,21 @@ export function ProfileDrawer({
     null
   );
   const wishlistCopyTimerRef = useRef<number | null>(null);
+  const [focusedTrackOrderNumber, setFocusedTrackOrderNumber] = useState<
+    string | null
+  >(null);
+  const orderTrackingRef = useRef<HTMLDivElement | null>(null);
+
+  const handleFocusOrderOnMap = (orderNumber: string) => {
+    setFocusedTrackOrderNumber(orderNumber);
+    setActiveTab('orders');
+    window.requestAnimationFrame(() => {
+      orderTrackingRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    });
+  };
 
   useEffect(() => {
     setWishlistShareResult(null);
@@ -747,7 +763,13 @@ export function ProfileDrawer({
 
               {/* Compact Latest Order Status Summary */}
               {orders.length > 0 && (() => {
-                const latestOrder = orders[0];
+                const latestOrder =
+                  orders.find(
+                    (o) => o.orderState !== 'cancelled' && o.statusStep < 4
+                  ) ?? orders[0];
+                const isLatestActive =
+                  latestOrder.orderState !== 'cancelled' &&
+                  latestOrder.statusStep < 4;
                 const latestStage =
                   ORDER_TRACKING_STAGES.find(
                     (s) => s.step === latestOrder.statusStep
@@ -765,7 +787,9 @@ export function ProfileDrawer({
                         </span>
                         <div>
                           <span className="order-tracking-kicker">
-                            Latest Order Status
+                            {isLatestActive
+                              ? 'Live Courier Active'
+                              : 'Latest Order Status'}
                           </span>
                           <h3 className="tabular-nums">
                             #{latestOrder.orderNumber} · {latestStage.label}
@@ -775,9 +799,11 @@ export function ProfileDrawer({
                       <button
                         type="button"
                         className="btn-card-secondary profile-latest-order-btn"
-                        onClick={() => setActiveTab('orders')}
+                        onClick={() =>
+                          handleFocusOrderOnMap(latestOrder.orderNumber)
+                        }
                       >
-                        Track &amp; Map
+                        {isLatestActive ? 'Live Map' : 'Track & Map'}
                         <ArrowRight size={13} aria-hidden="true" />
                       </button>
                     </div>
@@ -1193,7 +1219,14 @@ export function ProfileDrawer({
           {activeTab === 'orders' && (
             <div className="profile-stack">
               {orders.length > 0 && (
-                <OrderTrackingPanel orders={orders} formatPrice={formatPrice} />
+                <div ref={orderTrackingRef}>
+                  <OrderTrackingPanel
+                    orders={orders}
+                    formatPrice={formatPrice}
+                    focusedOrderNumber={focusedTrackOrderNumber}
+                    isVisible={open}
+                  />
+                </div>
               )}
 
               <div className="order-track-search">
@@ -1370,6 +1403,18 @@ export function ProfileDrawer({
                         Ship to: {order.address}
                       </span>
                       <div className="order-history-actions">
+                        {state === 'active' && order.statusStep < 4 && (
+                          <button
+                            type="button"
+                            className="btn-card-secondary order-live-map-btn"
+                            onClick={() =>
+                              handleFocusOrderOnMap(order.orderNumber)
+                            }
+                          >
+                            <Navigation size={12} aria-hidden="true" />
+                            Live Map
+                          </button>
+                        )}
                         {canCancel && (
                           <button
                             type="button"

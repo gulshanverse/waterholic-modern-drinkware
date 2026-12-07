@@ -473,7 +473,22 @@ async function startServer() {
         error?: { code?: number; status?: string; message?: string };
       } | null;
 
-      if (!upstream.ok) {
+      if (upstream.ok) {
+        const first = payload?.results?.[0];
+        const lat = first?.location?.latitude;
+        const lng = first?.location?.longitude;
+        if (typeof lat === 'number' && typeof lng === 'number') {
+          res.json({
+            location: { lat, lng },
+            formattedAddress: first?.formattedAddress || rawAddress,
+            placeId: first?.placeId || null,
+            locality: first?.postalAddress?.locality || '',
+            administrativeArea: first?.postalAddress?.administrativeArea || '',
+            regionCode: first?.postalAddress?.regionCode || '',
+          });
+          return;
+        }
+      } else {
         const errStatus = payload?.error?.status || '';
         const errMsg = payload?.error?.message || 'Unable to geocode address.';
         const isQuota =
@@ -488,27 +503,65 @@ async function startServer() {
           });
           return;
         }
-        res.status(upstream.status >= 400 ? upstream.status : 502).json({
-          error: errMsg,
+      }
+
+      // Fallback to classic Google Geocoding API so any Maps API key configuration works
+      const classicUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(rawAddress)}&key=${encodeURIComponent(apiKey)}`;
+      const classicUpstream = await fetch(classicUrl, { method: 'GET' });
+      const classicPayload = (await classicUpstream.json().catch(() => null)) as {
+        status?: string;
+        error_message?: string;
+        results?: Array<{
+          formatted_address?: string;
+          place_id?: string;
+          geometry?: { location?: { lat?: number; lng?: number } };
+          address_components?: Array<{
+            long_name?: string;
+            short_name?: string;
+            types?: string[];
+          }>;
+        }>;
+      } | null;
+
+      if (classicPayload?.status === 'OVER_QUERY_LIMIT') {
+        res.status(429).json({
+          error: 'RESOURCE_EXHAUSTED',
+          quotaExceeded: true,
         });
         return;
       }
 
-      const first = payload?.results?.[0];
-      const lat = first?.location?.latitude;
-      const lng = first?.location?.longitude;
-      if (typeof lat !== 'number' || typeof lng !== 'number') {
-        res.status(404).json({ error: 'No map location found for this address.' });
+      const classicFirst = classicPayload?.results?.[0];
+      const classicLat = classicFirst?.geometry?.location?.lat;
+      const classicLng = classicFirst?.geometry?.location?.lng;
+      if (
+        classicPayload?.status === 'OK' &&
+        classicFirst &&
+        typeof classicLat === 'number' &&
+        typeof classicLng === 'number'
+      ) {
+        const components = classicFirst.address_components ?? [];
+        const findComp = (type: string, short = false) => {
+          const found = components.find((c) => c.types?.includes(type));
+          return (short ? found?.short_name : found?.long_name) || '';
+        };
+
+        res.json({
+          location: { lat: classicLat, lng: classicLng },
+          formattedAddress: classicFirst.formatted_address || rawAddress,
+          placeId: classicFirst.place_id || null,
+          locality: findComp('locality') || findComp('sublocality'),
+          administrativeArea: findComp('administrative_area_level_1'),
+          regionCode: findComp('country', true),
+        });
         return;
       }
 
-      res.json({
-        location: { lat, lng },
-        formattedAddress: first?.formattedAddress || rawAddress,
-        placeId: first?.placeId || null,
-        locality: first?.postalAddress?.locality || '',
-        administrativeArea: first?.postalAddress?.administrativeArea || '',
-        regionCode: first?.postalAddress?.regionCode || '',
+      res.status(404).json({
+        error:
+          classicPayload?.error_message ||
+          payload?.error?.message ||
+          'No map location found for this address.',
       });
     } catch (error) {
       const message =
