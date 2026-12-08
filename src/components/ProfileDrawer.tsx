@@ -73,6 +73,7 @@ import {
   ORDER_TRACKING_STAGES,
   OrderTrackingPanel,
 } from './OrderTrackingPanel';
+import { OrderStatusTracker } from './OrderStatusTracker';
 import { BottleColorImage } from './BottleColorImage';
 import { HydrationProgressRing } from './HydrationProgressRing';
 import {
@@ -136,8 +137,6 @@ interface ProfileDrawerProps {
   onPreviewSharedWishlist?: (payload: SharedWishlistPayload) => void;
   onOpenAdminDashboard?: () => void;
 }
-
-const ORDER_STEPS = ['Confirmed', 'Shipped', 'Out for Delivery', 'Delivered'];
 
 export function ProfileDrawer({
   open,
@@ -774,10 +773,6 @@ export function ProfileDrawer({
                   ORDER_TRACKING_STAGES.find(
                     (s) => s.step === latestOrder.statusStep
                   ) ?? ORDER_TRACKING_STAGES[0];
-                const latestPct =
-                  ((latestOrder.statusStep - 1) /
-                    (ORDER_TRACKING_STAGES.length - 1)) *
-                  100;
                 return (
                   <div className="profile-card profile-latest-order-card">
                     <div className="profile-latest-order-head">
@@ -788,7 +783,7 @@ export function ProfileDrawer({
                         <div>
                           <span className="order-tracking-kicker">
                             {isLatestActive
-                              ? 'Live Courier Active'
+                              ? 'Active Order Status'
                               : 'Latest Order Status'}
                           </span>
                           <h3 className="tabular-nums">
@@ -807,12 +802,14 @@ export function ProfileDrawer({
                         <ArrowRight size={13} aria-hidden="true" />
                       </button>
                     </div>
-                    <div className="profile-latest-order-bar" aria-hidden="true">
-                      <div
-                        className="profile-latest-order-bar-fill"
-                        style={{ width: `${Math.max(8, latestPct)}%` }}
+                    {latestOrder.orderState !== 'cancelled' && (
+                      <OrderStatusTracker
+                        orderNumber={latestOrder.orderNumber}
+                        statusStep={latestOrder.statusStep}
+                        compact
+                        isCloudSynced={Boolean(user)}
                       />
-                    </div>
+                    )}
                     <p className="profile-muted profile-latest-order-sub">
                       {latestStage.headline} · {latestOrder.address}
                     </p>
@@ -1312,20 +1309,11 @@ export function ProfileDrawer({
                       </div>
                     ) : (
                       <>
-                        <div className="order-tracker" aria-label="Shipment progress">
-                          {ORDER_STEPS.map((label, idx) => {
-                            const done = idx + 1 <= order.statusStep;
-                            return (
-                              <div
-                                key={label}
-                                className={`tracker-step${done ? ' is-done' : ''}`}
-                              >
-                                <span className="tracker-dot" />
-                                <span>{label}</span>
-                              </div>
-                            );
-                          })}
-                        </div>
+                        <OrderStatusTracker
+                          orderNumber={order.orderNumber}
+                          statusStep={order.statusStep}
+                          isCloudSynced={Boolean(user)}
+                        />
                         {isReturnOrReplace && order.returnRequest && (
                           <div className="order-lifecycle-banner is-return">
                             <strong>

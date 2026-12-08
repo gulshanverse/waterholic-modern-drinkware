@@ -48,8 +48,8 @@ import {
 export const ORDER_TRACKING_STAGES = [
   {
     step: 1 as const,
-    label: 'Confirmed',
-    headline: 'Order confirmed & courier assigned',
+    label: 'Processing',
+    headline: 'Order processing & courier assigned',
     detail: 'Thermal seal inspected — courier staging at regional fulfillment hub.',
   },
   {
@@ -817,6 +817,11 @@ export function OrderTrackingPanel({
   const [followCourier, setFollowCourier] = useState<boolean>(false);
   const [isLivePaused, setIsLivePaused] = useState<boolean>(false);
   const [fitTrigger, setFitTrigger] = useState<number>(0);
+  const [cloudUpdatedStep, setCloudUpdatedStep] =
+    useState<TrackingStep | null>(null);
+  const prevCloudStepRef = useRef<{ orderNumber: string; step: TrackingStep } | null>(
+    null
+  );
 
   // Sync external focusedOrderNumber when user clicks "Live Map" on a specific order card
   useEffect(() => {
@@ -848,6 +853,33 @@ export function OrderTrackingPanel({
   }, [orders, selectedOrderNumber]);
 
   const isCancelledOrder = activeOrder?.orderState === 'cancelled';
+
+  // Detect live cloud status changes for the selected order and animate the timeline
+  useEffect(() => {
+    if (!activeOrder) return;
+    const prev = prevCloudStepRef.current;
+    if (
+      prev &&
+      prev.orderNumber === activeOrder.orderNumber &&
+      prev.step !== activeOrder.statusStep
+    ) {
+      setPreviewStep(null);
+      setCloudUpdatedStep(activeOrder.statusStep);
+      prevCloudStepRef.current = {
+        orderNumber: activeOrder.orderNumber,
+        step: activeOrder.statusStep,
+      };
+      const timer = window.setTimeout(() => {
+        setCloudUpdatedStep(null);
+      }, 2400);
+      return () => window.clearTimeout(timer);
+    }
+    prevCloudStepRef.current = {
+      orderNumber: activeOrder.orderNumber,
+      step: activeOrder.statusStep,
+    };
+    return undefined;
+  }, [activeOrder?.orderNumber, activeOrder?.statusStep]);
 
   // Resolve Maps API key from server config if not injected into Vite env
   useEffect(() => {
@@ -1048,7 +1080,7 @@ export function OrderTrackingPanel({
     if (done && !active) return <Check size={13} aria-hidden="true" />;
     switch (step) {
       case 1:
-        return <CheckCircle2 size={13} aria-hidden="true" />;
+        return <Clock size={13} aria-hidden="true" />;
       case 2:
         return <Package size={13} aria-hidden="true" />;
       case 3:
@@ -1189,12 +1221,13 @@ export function OrderTrackingPanel({
             {ORDER_TRACKING_STAGES.map((stage) => {
               const isDone = stage.step <= effectiveStep;
               const isCurrent = stage.step === effectiveStep;
+              const isJustUpdated = cloudUpdatedStep === stage.step;
               return (
                 <button
                   key={stage.step}
                   type="button"
                   role="listitem"
-                  className={`order-timeline-node${isDone ? ' is-done' : ''}${isCurrent ? ' is-current' : ''}`}
+                  className={`order-timeline-node${isDone ? ' is-done' : ''}${isCurrent ? ' is-current' : ''}${isJustUpdated ? ' is-cloud-pop' : ''}`}
                   aria-current={isCurrent ? 'step' : undefined}
                   onClick={() => setPreviewStep(stage.step)}
                   title={`Inspect "${stage.label}" stage`}

@@ -5375,6 +5375,222 @@ a {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
+/* Visual Active Order Status Tracker with Stage Icons & Cloud Sync Animation */
+.visual-status-tracker {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 10px 10px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  transition: border-color 0.28s ease, box-shadow 0.28s ease;
+}
+
+.visual-status-tracker.is-compact {
+  padding: 10px 8px 8px;
+  border-radius: 10px;
+  background: var(--bg-subtle, rgba(15, 23, 42, 0.03));
+}
+
+[data-theme='dark'] .visual-status-tracker.is-compact {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.visual-status-tracker.is-cloud-updated {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.visual-status-cloud-toast {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.visual-status-cloud-toast strong {
+  font-weight: 700;
+}
+
+.visual-status-steps {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.visual-status-rail {
+  position: absolute;
+  top: 15px;
+  left: 12.5%;
+  right: 12.5%;
+  height: 2.5px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+  z-index: 0;
+}
+
+.visual-status-tracker.is-compact .visual-status-rail {
+  top: 13px;
+}
+
+.visual-status-rail-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.visual-status-rail-fill.is-delivered {
+  background: #059669;
+}
+
+.visual-status-node {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.visual-status-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+}
+
+.visual-status-tracker.is-compact .visual-status-icon-wrap {
+  width: 26px;
+  height: 26px;
+}
+
+.visual-status-icon-core {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong, var(--border));
+  background: var(--bg-surface, var(--bg));
+  color: var(--text-secondary);
+  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.visual-status-node.is-done .visual-status-icon-core {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.visual-status-node.is-current .visual-status-icon-core {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.visual-status-node.is-delivered .visual-status-icon-core {
+  border-color: #059669;
+  background: #059669;
+  color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.2);
+}
+
+.visual-status-active-pulse {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+  animation: visualStatusLivePulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.visual-status-cloud-ripple {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 999px;
+  border: 2px solid var(--accent);
+  pointer-events: none;
+}
+
+@keyframes visualStatusLivePulse {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.48);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.48);
+    opacity: 0;
+  }
+}
+
+.visual-status-label {
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--text-secondary);
+}
+
+.visual-status-node.is-done .visual-status-label {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.visual-status-node.is-current .visual-status-label {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.visual-status-node.is-delivered.is-current .visual-status-label {
+  color: #059669;
+}
+
+[data-theme='dark'] .visual-status-node.is-delivered.is-current .visual-status-label {
+  color: #34d399;
+}
+
+.order-timeline-node.is-cloud-pop .order-timeline-dot {
+  animation: orderTimelineCloudPop 0.68s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes orderTimelineCloudPop {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(2, 132, 199, 0.55);
+  }
+  40% {
+    transform: scale(1.24);
+    box-shadow: 0 0 0 8px rgba(2, 132, 199, 0.16);
+  }
+  75% {
+    transform: scale(0.98);
+    box-shadow: 0 0 0 11px rgba(2, 132, 199, 0);
+  }
+  100% {
+    transform: scale(1.08);
+    box-shadow: 0 0 0 4px rgba(2, 132, 199, 0.16);
+  }
+}
+
 .order-items-mini {
   display: flex;
   flex-direction: column;
