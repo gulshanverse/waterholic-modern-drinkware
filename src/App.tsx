@@ -525,6 +525,7 @@ export default function App() {
     syncHydrationToCloud,
     saveOrderToCloud,
     updateOrderLifecycleInCloud,
+    updateOrderDeliveryNotesInCloud,
     recordReferralClickInCloud,
   } = useAuth();
   const unreadAlertsCount = useMemo(
@@ -2544,6 +2545,53 @@ export default function App() {
       );
     },
     [orders, user, updateOrderLifecycleInCloud, showToast]
+  );
+
+  const handleUpdateOrderDeliveryNotes = useCallback(
+    async (
+      orderNumber: string,
+      notes: string,
+      phone?: string,
+      photoConfirmationRequested?: boolean
+    ) => {
+      const target = orders.find((o) => o.orderNumber === orderNumber);
+      if (!target) return;
+      const safeNotes = notes.trim().slice(0, 240);
+      const safePhone =
+        typeof phone === 'string'
+          ? phone.trim().slice(0, 32)
+          : (target.deliveryPhone ?? '');
+      const safePhoto =
+        typeof photoConfirmationRequested === 'boolean'
+          ? photoConfirmationRequested
+          : Boolean(target.photoConfirmationRequested);
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.orderNumber === orderNumber
+            ? {
+                ...o,
+                deliveryNotes: safeNotes,
+                deliveryPhone: safePhone,
+                photoConfirmationRequested: safePhoto,
+              }
+            : o
+        )
+      );
+      if (user) {
+        await updateOrderDeliveryNotesInCloud(
+          target,
+          safeNotes,
+          safePhone,
+          safePhoto
+        );
+      }
+      showToast(
+        safeNotes || safePhone || safePhoto
+          ? `Courier delivery details updated for #${orderNumber}.`
+          : `Delivery preferences cleared for #${orderNumber}.`
+      );
+    },
+    [orders, user, updateOrderDeliveryNotesInCloud, showToast]
   );
 
   const handleReorderItems = useCallback(
@@ -4743,6 +4791,7 @@ export default function App() {
         onReorderItems={handleReorderItems}
         onCancelOrder={handleCancelOrder}
         onRequestOrderReturn={handleRequestOrderReturn}
+        onUpdateOrderDeliveryNotes={handleUpdateOrderDeliveryNotes}
         pendingReferralCode={pendingReferralCode}
         onShowToast={showToast}
         onPreviewSharedWishlist={(payload) => {

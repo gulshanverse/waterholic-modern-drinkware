@@ -137,6 +137,9 @@ export interface OrderRecord {
   cancellationReason?: string;
   cancelledAt?: string;
   returnRequest?: OrderReturnRequest;
+  deliveryNotes?: string;
+  deliveryPhone?: string;
+  photoConfirmationRequested?: boolean;
 }
 
 export interface ProductReview {

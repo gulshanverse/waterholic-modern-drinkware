@@ -132,6 +132,12 @@ interface ProfileDrawerProps {
     orderNumber: string,
     request: Omit<OrderReturnRequest, 'requestedAt' | 'status'>
   ) => Promise<void> | void;
+  onUpdateOrderDeliveryNotes?: (
+    orderNumber: string,
+    notes: string,
+    phone?: string,
+    photoConfirmationRequested?: boolean
+  ) => Promise<void> | void;
   pendingReferralCode?: string | null;
   onShowToast?: (message: string) => void;
   onPreviewSharedWishlist?: (payload: SharedWishlistPayload) => void;
@@ -163,6 +169,7 @@ export function ProfileDrawer({
   onReorderItems,
   onCancelOrder,
   onRequestOrderReturn,
+  onUpdateOrderDeliveryNotes,
   pendingReferralCode,
   onShowToast,
   onPreviewSharedWishlist,
@@ -1222,6 +1229,8 @@ export function ProfileDrawer({
                     formatPrice={formatPrice}
                     focusedOrderNumber={focusedTrackOrderNumber}
                     isVisible={open}
+                    defaultPhone={profile.phone}
+                    onUpdateDeliveryNotes={onUpdateOrderDeliveryNotes}
                   />
                 </div>
               )}

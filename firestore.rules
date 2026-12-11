@@ -135,7 +135,7 @@ service cloud.firestore {
           'items', 'subtotal', 'discountAmount', 'discountLabel',
           'giftWrapTotal', 'shippingCost', 'total', 'statusStep',
           'orderState', 'cancellationReason', 'cancelledAt', 'returnRequest',
-          'createdAt', 'updatedAt'
+          'deliveryNotes', 'deliveryPhone', 'photoConfirmationRequested', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
         && data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 40
@@ -159,6 +159,9 @@ service cloud.firestore {
         && (!('cancellationReason' in data) || (data.cancellationReason is string && data.cancellationReason.size() <= 160))
         && (!('cancelledAt' in data) || (data.cancelledAt is string && data.cancelledAt.size() <= 40))
         && (!('returnRequest' in data) || isValidReturnRequest(data.returnRequest))
+        && (!('deliveryNotes' in data) || (data.deliveryNotes is string && data.deliveryNotes.size() <= 240))
+        && (!('deliveryPhone' in data) || (data.deliveryPhone is string && data.deliveryPhone.size() <= 32))
+        && (!('photoConfirmationRequested' in data) || data.photoConfirmationRequested is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -1176,11 +1179,11 @@ service cloud.firestore {
               isVerifiedOwner(userId)
               && hasParentUser(userId)
               && (
-                // Action 1: Update delivery address before delivery on active orders
+                // Action 1: Update delivery address, courier delivery notes, phone, or photo confirmation before delivery on active orders
                 (
                   existing().statusStep != 4
                   && (!('orderState' in existing()) || existing().orderState == 'active')
-                  && incoming().diff(existing()).affectedKeys().hasOnly(['address', 'updatedAt'])
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['address', 'deliveryNotes', 'deliveryPhone', 'photoConfirmationRequested', 'updatedAt'])
                 ) ||
                 // Action 2: Self-service order cancellation prior to delivery
                 (

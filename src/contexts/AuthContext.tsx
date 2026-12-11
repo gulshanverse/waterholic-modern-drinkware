@@ -159,6 +159,12 @@ interface AuthContextValue {
     order: OrderRecord,
     patch: OrderLifecyclePatch
   ) => Promise<boolean>;
+  updateOrderDeliveryNotesInCloud: (
+    order: OrderRecord,
+    deliveryNotes: string,
+    deliveryPhone?: string,
+    photoConfirmationRequested?: boolean
+  ) => Promise<boolean>;
   subscribeProductQuestions: (
     productId: string,
     onUpdate: (questions: ProductQuestion[]) => void
@@ -571,6 +577,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 ? data.cancelledAt
                 : undefined,
             returnRequest,
+            deliveryNotes:
+              typeof data.deliveryNotes === 'string'
+                ? data.deliveryNotes
+                : undefined,
+            deliveryPhone:
+              typeof data.deliveryPhone === 'string'
+                ? data.deliveryPhone
+                : undefined,
+            photoConfirmationRequested:
+              typeof data.photoConfirmationRequested === 'boolean'
+                ? data.photoConfirmationRequested
+                : undefined,
           };
         });
         setCloudOrders(list);
@@ -1150,6 +1168,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             Math.min(10000, order.giftWrapTotal)
           );
         }
+        if (typeof order.deliveryNotes === 'string' && order.deliveryNotes.trim()) {
+          docPayload.deliveryNotes = order.deliveryNotes.trim().slice(0, 240);
+        }
+        if (typeof order.deliveryPhone === 'string' && order.deliveryPhone.trim()) {
+          docPayload.deliveryPhone = order.deliveryPhone.trim().slice(0, 32);
+        }
+        if (typeof order.photoConfirmationRequested === 'boolean') {
+          docPayload.photoConfirmationRequested = order.photoConfirmationRequested;
+        }
         await setDoc(doc(db, 'users', user.uid, 'orders', safeId), docPayload);
         // Feed multi-item checkout baskets into Frequently Bought Together co-purchase patterns
         const uniqueOrderProductIds = Array.from(
@@ -1244,6 +1271,60 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           );
         } catch {
           // Allow optimistic local update to stay responsive
+        }
+        return false;
+      }
+    },
+    [user]
+  );
+
+  const updateOrderDeliveryNotesInCloud = useCallback(
+    async (
+      order: OrderRecord,
+      deliveryNotes: string,
+      deliveryPhone?: string,
+      photoConfirmationRequested?: boolean
+    ): Promise<boolean> => {
+      if (!user) return false;
+      const ordersCol = collection(db, 'users', user.uid, 'orders');
+      let targetDocId = order.firestoreDocId;
+      try {
+        if (!targetDocId) {
+          const matchSnap = await getDocs(
+            query(
+              ordersCol,
+              where('ownerId', '==', user.uid),
+              where('orderNumber', '==', order.orderNumber),
+              limit(1)
+            )
+          );
+          if (!matchSnap.empty) {
+            targetDocId = matchSnap.docs[0].id;
+          }
+        }
+        if (!targetDocId) return false;
+        const ref = doc(db, 'users', user.uid, 'orders', sanitizeId(targetDocId));
+        const updatePayload: Record<string, unknown> = {
+          deliveryNotes: deliveryNotes.trim().slice(0, 240),
+          updatedAt: serverTimestamp(),
+        };
+        if (typeof deliveryPhone === 'string') {
+          updatePayload.deliveryPhone = deliveryPhone.trim().slice(0, 32);
+        }
+        if (typeof photoConfirmationRequested === 'boolean') {
+          updatePayload.photoConfirmationRequested = photoConfirmationRequested;
+        }
+        await updateDoc(ref, updatePayload);
+        return true;
+      } catch (error) {
+        try {
+          handleFirestoreError(
+            error,
+            OperationType.UPDATE,
+            `users/${user.uid}/orders/${targetDocId ?? order.orderNumber}`
+          );
+        } catch {
+          // Keep optimistic local update responsive if offline
         }
         return false;
       }
@@ -1953,6 +2034,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         syncHydrationToCloud,
         saveOrderToCloud,
         updateOrderLifecycleInCloud,
+        updateOrderDeliveryNotesInCloud,
         subscribeProductQuestions,
         submitProductQuestionToCloud,
         upvoteProductQuestionInCloud,

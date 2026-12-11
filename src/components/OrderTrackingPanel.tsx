@@ -9,20 +9,25 @@ import {
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
 import {
+  Camera,
   Check,
   CheckCircle2,
   Clock,
   Crosshair,
   Gauge,
+  KeyRound,
   MapPin,
   Maximize2,
+  MessageSquareText,
   Navigation,
   Package,
   PackageCheck,
   Pause,
+  PhoneCall,
   Play,
   Radio,
   RotateCcw,
+  Send,
   Star,
   Truck,
   XCircle,
@@ -44,6 +49,7 @@ import {
   type CourierProfile,
   type LatLngPoint,
 } from '../utils/courierTelemetry';
+import { DropoffRouteMiniMap } from './DropoffRouteMiniMap';
 
 export const ORDER_TRACKING_STAGES = [
   {
@@ -102,11 +108,32 @@ interface LiveCourierTelemetry {
   secondsSincePing: number;
 }
 
+const GATE_ENTRY_PRESETS = [
+  { label: '#1234', value: 'Gate code #1234', kind: 'code' as const },
+  { label: '*4821', value: 'Intercom *4821', kind: 'code' as const },
+  { label: 'Dial 001', value: 'Intercom: Dial 001', kind: 'code' as const },
+  { label: 'Call on arrival', value: 'Call on arrival', kind: 'call' as const },
+  { label: 'Buzz concierge', value: 'Buzz concierge for entry', kind: 'code' as const },
+] as const;
+
+const QUICK_DELIVERY_NOTES = [
+  'Leave at front door',
+  'Leave with reception',
+  "Don't ring bell",
+] as const;
+
 interface OrderTrackingPanelProps {
   orders: OrderRecord[];
   formatPrice: (usdAmount: number) => string;
   focusedOrderNumber?: string | null;
   isVisible?: boolean;
+  defaultPhone?: string;
+  onUpdateDeliveryNotes?: (
+    orderNumber: string,
+    notes: string,
+    phone?: string,
+    photoConfirmationRequested?: boolean
+  ) => Promise<void> | void;
 }
 
 function toLatLngPoint(raw: unknown): LatLngPoint | null {
@@ -311,12 +338,16 @@ interface OrderRouteLayerProps {
   originLabel: string;
   destinationLabel: string;
   courierProfile: CourierProfile;
+  deliveryNotes?: string;
+  deliveryPhone?: string;
+  photoConfirmationRequested?: boolean;
   isLiveActive: boolean;
   isLivePaused: boolean;
   followCourier: boolean;
   fitTrigger: number;
   onRouteMetrics: (metrics: RouteMetrics | null) => void;
   onTelemetryUpdate: (telemetry: LiveCourierTelemetry | null) => void;
+  onRoutePathChange?: (path: LatLngPoint[]) => void;
 }
 
 function OrderRouteLayer({
@@ -327,12 +358,16 @@ function OrderRouteLayer({
   originLabel,
   destinationLabel,
   courierProfile,
+  deliveryNotes,
+  deliveryPhone,
+  photoConfirmationRequested,
   isLiveActive,
   isLivePaused,
   followCourier,
   fitTrigger,
   onRouteMetrics,
   onTelemetryUpdate,
+  onRoutePathChange,
 }: OrderRouteLayerProps) {
   const map = useMap();
   const routesLib = useMapsLibrary('routes');
@@ -359,6 +394,11 @@ function OrderRouteLayer({
     setSecondsSincePing(0);
     setSelectedMarker(null);
   }, [orderNumber, statusStep]);
+
+  // Share computed route polyline with the drop-off mini-map
+  useEffect(() => {
+    onRoutePathChange?.(routePath);
+  }, [routePath, onRoutePathChange]);
 
   // Real-time courier GPS tick loop (1s cadence for active orders)
   useEffect(() => {
@@ -750,6 +790,21 @@ function OrderRouteLayer({
             <span className="tabular-nums">
               GPS: {formatCoordinates(courierPosition)}
             </span>
+            {deliveryNotes?.trim() && (
+              <span className="order-map-infowindow-note">
+                Drop-off note: “{deliveryNotes.trim()}”
+              </span>
+            )}
+            {deliveryPhone?.trim() && (
+              <span className="order-map-infowindow-note tabular-nums">
+                Call on arrival: {deliveryPhone.trim()}
+              </span>
+            )}
+            {photoConfirmationRequested && (
+              <span className="order-map-infowindow-note">
+                Photo confirmation drop-off requested
+              </span>
+            )}
           </div>
         </InfoWindow>
       )}
@@ -790,6 +845,8 @@ export function OrderTrackingPanel({
   formatPrice,
   focusedOrderNumber,
   isVisible = true,
+  defaultPhone,
+  onUpdateDeliveryNotes,
 }: OrderTrackingPanelProps) {
   const [selectedOrderNumber, setSelectedOrderNumber] = useState<string>(() =>
     focusedOrderNumber || pickDefaultOrderNumber(orders)
@@ -811,12 +868,20 @@ export function OrderTrackingPanel({
     null
   );
   const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
+  const [liveRoutePath, setLiveRoutePath] = useState<LatLngPoint[]>([]);
   const [liveTelemetry, setLiveTelemetry] = useState<LiveCourierTelemetry | null>(
     null
   );
   const [followCourier, setFollowCourier] = useState<boolean>(false);
   const [isLivePaused, setIsLivePaused] = useState<boolean>(false);
   const [fitTrigger, setFitTrigger] = useState<number>(0);
+  const [deliveryNotesDraft, setDeliveryNotesDraft] = useState<string>('');
+  const [deliveryPhoneDraft, setDeliveryPhoneDraft] = useState<string>('');
+  const [photoConfirmationDraft, setPhotoConfirmationDraft] =
+    useState<boolean>(false);
+  const [savingNotes, setSavingNotes] = useState<boolean>(false);
+  const [notesJustSaved, setNotesJustSaved] = useState<boolean>(false);
+  const notesSavedTimerRef = useRef<number | null>(null);
   const [cloudUpdatedStep, setCloudUpdatedStep] =
     useState<TrackingStep | null>(null);
   const prevCloudStepRef = useRef<{ orderNumber: string; step: TrackingStep } | null>(
@@ -880,6 +945,27 @@ export function OrderTrackingPanel({
     };
     return undefined;
   }, [activeOrder?.orderNumber, activeOrder?.statusStep]);
+
+  // Keep delivery notes, phone & photo confirmation inputs synced with the selected order
+  useEffect(() => {
+    setDeliveryNotesDraft(activeOrder?.deliveryNotes ?? '');
+    setDeliveryPhoneDraft(activeOrder?.deliveryPhone ?? '');
+    setPhotoConfirmationDraft(Boolean(activeOrder?.photoConfirmationRequested));
+    setNotesJustSaved(false);
+  }, [
+    activeOrder?.orderNumber,
+    activeOrder?.deliveryNotes,
+    activeOrder?.deliveryPhone,
+    activeOrder?.photoConfirmationRequested,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (notesSavedTimerRef.current !== null) {
+        window.clearTimeout(notesSavedTimerRef.current);
+      }
+    };
+  }, []);
 
   // Resolve Maps API key from server config if not injected into Vite env
   useEffect(() => {
@@ -1090,9 +1176,74 @@ export function OrderTrackingPanel({
     }
   };
 
+  const savedDeliveryNotes = (activeOrder.deliveryNotes ?? '').trim();
+  const savedDeliveryPhone = (activeOrder.deliveryPhone ?? '').trim();
+  const savedPhotoConfirmation = Boolean(activeOrder.photoConfirmationRequested);
+  const normalizedDraftNotes = deliveryNotesDraft.trim();
+  const normalizedDraftPhone = deliveryPhoneDraft.trim();
+  const hasSavedDeliveryDetails = Boolean(
+    savedDeliveryNotes || savedDeliveryPhone || savedPhotoConfirmation
+  );
+  const isDeliveryNotesDirty =
+    normalizedDraftNotes !== savedDeliveryNotes ||
+    normalizedDraftPhone !== savedDeliveryPhone ||
+    photoConfirmationDraft !== savedPhotoConfirmation;
+  const canEditDeliveryNotes =
+    !isCancelledOrder && activeOrder.statusStep < 4 && Boolean(onUpdateDeliveryNotes);
+  const fallbackProfilePhone = (defaultPhone ?? '').trim();
+
+  const handleSaveDeliveryNotes = async (
+    nextNotes: string,
+    nextPhone: string,
+    nextPhotoConfirmation: boolean
+  ) => {
+    if (!onUpdateDeliveryNotes || savingNotes) return;
+    setSavingNotes(true);
+    try {
+      await onUpdateDeliveryNotes(
+        activeOrder.orderNumber,
+        nextNotes,
+        nextPhone,
+        nextPhotoConfirmation
+      );
+      setDeliveryNotesDraft(nextNotes.trim().slice(0, 240));
+      setDeliveryPhoneDraft(nextPhone.trim().slice(0, 32));
+      setPhotoConfirmationDraft(nextPhotoConfirmation);
+      setNotesJustSaved(true);
+      if (notesSavedTimerRef.current !== null) {
+        window.clearTimeout(notesSavedTimerRef.current);
+      }
+      notesSavedTimerRef.current = window.setTimeout(() => {
+        setNotesJustSaved(false);
+        notesSavedTimerRef.current = null;
+      }, 2800);
+    } finally {
+      setSavingNotes(false);
+    }
+  };
+
+  const handleApplyQuickNote = (preset: string) => {
+    setDeliveryNotesDraft((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return preset;
+      const escaped = preset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const existingPattern = new RegExp(`(?:\\.\\s*)?${escaped}(?:\\.\\s*)?`, 'i');
+      if (existingPattern.test(trimmed)) {
+        const removed = trimmed
+          .replace(existingPattern, '. ')
+          .replace(/^\.\s*|\.\s*$/g, '')
+          .replace(/\.\s*\./g, '.')
+          .trim();
+        return removed;
+      }
+      const combined = `${trimmed}. ${preset}`;
+      return combined.slice(0, 240);
+    });
+  };
+
   return (
     <section
-      className="order-tracking-panel"
+      className="order-tracking-panel order-tracking-section"
       aria-label="Live order tracking"
       data-testid="order-tracking-panel"
     >
@@ -1376,12 +1527,16 @@ export function OrderTrackingPanel({
                         }
                         destinationLabel={destinationGeo.formattedAddress}
                         courierProfile={courierProfile}
+                        deliveryNotes={savedDeliveryNotes}
+                        deliveryPhone={savedDeliveryPhone}
+                        photoConfirmationRequested={savedPhotoConfirmation}
                         isLiveActive={isLiveCourierActive}
                         isLivePaused={isLivePaused}
                         followCourier={followCourier}
                         fitTrigger={fitTrigger}
                         onRouteMetrics={setRouteMetrics}
                         onTelemetryUpdate={setLiveTelemetry}
+                        onRoutePathChange={setLiveRoutePath}
                       />
                     </GoogleMap>
                   </APIProvider>
@@ -1483,6 +1638,253 @@ export function OrderTrackingPanel({
                 {destinationGeo?.formattedAddress || activeOrder.address}
               </span>
             </div>
+
+            {/* Delivery Notes & Interactive Route Mini-Map Side-by-Side */}
+            {canEditDeliveryNotes ? (
+              <div className="order-delivery-notes-grid">
+                <form
+                  className="order-delivery-notes-card"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (isDeliveryNotesDirty) {
+                      void handleSaveDeliveryNotes(
+                        deliveryNotesDraft,
+                        deliveryPhoneDraft,
+                        photoConfirmationDraft
+                      );
+                    }
+                  }}
+                >
+                  <div className="order-delivery-notes-head">
+                    <label
+                      htmlFor={`order-delivery-notes-${activeOrder.orderNumber}`}
+                      className="order-delivery-notes-label"
+                    >
+                      <MessageSquareText size={13} aria-hidden="true" />
+                      <span>Delivery Notes for {courierProfile.name.split(' ')[0]}</span>
+                    </label>
+                    {notesJustSaved ? (
+                      <span
+                        className="order-delivery-notes-status is-saved"
+                        role="status"
+                      >
+                        <Check size={11} aria-hidden="true" />
+                        Sent to courier
+                      </span>
+                    ) : hasSavedDeliveryDetails ? (
+                      <span className="order-delivery-notes-status">
+                        Active instructions on file
+                      </span>
+                    ) : (
+                      <span className="order-delivery-notes-count tabular-nums">
+                        {deliveryNotesDraft.length}/240
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Customer Phone Number for Courier Call-on-Arrival */}
+                  <div className="order-delivery-phone-group">
+                    <div className="order-delivery-phone-label-row">
+                      <label
+                        htmlFor={`order-delivery-phone-${activeOrder.orderNumber}`}
+                        className="order-delivery-phone-label"
+                      >
+                        <PhoneCall size={11} aria-hidden="true" />
+                        <span>Phone for courier on arrival</span>
+                      </label>
+                      {fallbackProfilePhone &&
+                        normalizedDraftPhone !== fallbackProfilePhone && (
+                          <button
+                            type="button"
+                            className="order-delivery-phone-autofill"
+                            onClick={() =>
+                              setDeliveryPhoneDraft(fallbackProfilePhone)
+                            }
+                          >
+                            Use profile #
+                          </button>
+                        )}
+                    </div>
+                    <div className="order-delivery-phone-input-wrap">
+                      <PhoneCall
+                        size={13}
+                        className="order-delivery-phone-icon"
+                        aria-hidden="true"
+                      />
+                      <input
+                        id={`order-delivery-phone-${activeOrder.orderNumber}`}
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="tel"
+                        maxLength={32}
+                        className="order-delivery-phone-input tabular-nums"
+                        data-testid="order-delivery-phone-input"
+                        value={deliveryPhoneDraft}
+                        onChange={(e) => setDeliveryPhoneDraft(e.target.value)}
+                        placeholder="e.g. +1 (555) 234-5678"
+                      />
+                    </div>
+                  </div>
+
+                  <div
+                    className="order-entry-presets-bar"
+                    role="group"
+                    aria-label="Gate and intercom entry code presets"
+                    data-testid="order-gate-code-presets"
+                  >
+                    <span className="order-entry-presets-kicker">
+                      <KeyRound size={11} aria-hidden="true" />
+                      <span>Gate / Intercom</span>
+                    </span>
+                    <div className="order-delivery-notes-chips">
+                      {GATE_ENTRY_PRESETS.map((preset) => {
+                        const isIncluded = deliveryNotesDraft
+                          .toLowerCase()
+                          .includes(preset.value.toLowerCase());
+                        return (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            className={`order-delivery-note-chip is-entry-code${isIncluded ? ' is-selected' : ''}`}
+                            data-testid={`gate-preset-${preset.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                            onClick={() => handleApplyQuickNote(preset.value)}
+                            title={
+                              isIncluded
+                                ? `Remove "${preset.value}"`
+                                : `Insert "${preset.value}"`
+                            }
+                          >
+                            {preset.kind === 'call' ? (
+                              <PhoneCall size={10} aria-hidden="true" />
+                            ) : (
+                              <KeyRound size={10} aria-hidden="true" />
+                            )}
+                            <span className={preset.kind === 'code' ? 'tabular-nums' : undefined}>
+                              {preset.label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div
+                    className="order-delivery-notes-chips"
+                    aria-label="Quick drop-off presets"
+                  >
+                    {QUICK_DELIVERY_NOTES.map((preset) => {
+                      const isIncluded = deliveryNotesDraft
+                        .toLowerCase()
+                        .includes(preset.toLowerCase());
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          className={`order-delivery-note-chip${isIncluded ? ' is-selected' : ''}`}
+                          onClick={() => handleApplyQuickNote(preset)}
+                        >
+                          {preset}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <textarea
+                    id={`order-delivery-notes-${activeOrder.orderNumber}`}
+                    className="order-delivery-notes-input"
+                    data-testid="order-delivery-notes-input"
+                    rows={2}
+                    maxLength={240}
+                    value={deliveryNotesDraft}
+                    onChange={(e) => setDeliveryNotesDraft(e.target.value)}
+                    placeholder="Add gate code, porch drop-off spot, or call instructions for your courier..."
+                  />
+
+                  {/* Photo Confirmation Drop-Off Checkbox */}
+                  <label
+                    htmlFor={`order-photo-confirm-${activeOrder.orderNumber}`}
+                    className={`order-delivery-photo-toggle${photoConfirmationDraft ? ' is-checked' : ''}`}
+                  >
+                    <input
+                      id={`order-photo-confirm-${activeOrder.orderNumber}`}
+                      type="checkbox"
+                      className="order-delivery-photo-checkbox"
+                      data-testid="order-photo-confirmation-checkbox"
+                      checked={photoConfirmationDraft}
+                      onChange={(e) => setPhotoConfirmationDraft(e.target.checked)}
+                    />
+                    <span className="order-delivery-photo-icon" aria-hidden="true">
+                      <Camera size={13} />
+                    </span>
+                    <span className="order-delivery-photo-copy">
+                      <strong>Request photo confirmation drop-off</strong>
+                      <span>Courier snaps a drop-off photo upon arrival</span>
+                    </span>
+                  </label>
+
+                  <div className="order-delivery-notes-footer">
+                    <span className="order-delivery-notes-hint tabular-nums">
+                      {deliveryNotesDraft.length}/240 · Live courier sync
+                    </span>
+                    <div className="order-delivery-notes-actions">
+                      {hasSavedDeliveryDetails && (
+                        <button
+                          type="button"
+                          className="order-delivery-notes-clear-btn"
+                          disabled={savingNotes}
+                          onClick={() => void handleSaveDeliveryNotes('', '', false)}
+                        >
+                          Clear
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        className="order-delivery-notes-save-btn"
+                        data-testid="order-delivery-notes-save"
+                        disabled={savingNotes || !isDeliveryNotesDirty}
+                      >
+                        <Send size={12} aria-hidden="true" />
+                        <span>
+                          {savingNotes
+                            ? 'Sending…'
+                            : hasSavedDeliveryDetails
+                              ? 'Update Details'
+                              : 'Send to Courier'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </form>
+
+                <DropoffRouteMiniMap
+                  orderNumber={activeOrder.orderNumber}
+                  statusStep={effectiveStep}
+                  origin={resolvedOriginPoint}
+                  destination={destinationGeo?.location ?? null}
+                  routePath={liveRoutePath}
+                  liveTelemetry={liveTelemetry}
+                  isLivePaused={isLivePaused}
+                  courierName={courierProfile.name}
+                  onInsertCoordinates={handleApplyQuickNote}
+                />
+              </div>
+            ) : hasSavedDeliveryDetails ? (
+              <div className="order-delivery-notes-readonly">
+                <MessageSquareText size={13} aria-hidden="true" />
+                <div>
+                  <strong>Drop-off details used</strong>
+                  {savedDeliveryPhone && (
+                    <span className="tabular-nums">
+                      Courier phone: {savedDeliveryPhone}
+                    </span>
+                  )}
+                  {savedPhotoConfirmation && (
+                    <span>Photo confirmation drop-off requested</span>
+                  )}
+                  {savedDeliveryNotes && <span>{savedDeliveryNotes}</span>}
+                </div>
+              </div>
+            ) : null}
           </div>
         </>
       )}
