@@ -15,6 +15,7 @@ import {
   Clock,
   Crosshair,
   Gauge,
+  ImagePlus,
   KeyRound,
   MapPin,
   Maximize2,
@@ -29,8 +30,11 @@ import {
   RotateCcw,
   Send,
   Star,
+  Trash2,
   Truck,
+  X,
   XCircle,
+  ZoomIn,
 } from 'lucide-react';
 import type { OrderRecord } from '../types/profile';
 import { getPaymentMethodLabel } from '../utils/paymentHelpers';
@@ -132,8 +136,78 @@ interface OrderTrackingPanelProps {
     orderNumber: string,
     notes: string,
     phone?: string,
-    photoConfirmationRequested?: boolean
+    photoConfirmationRequested?: boolean,
+    deliveryPhotoDataUrl?: string
   ) => Promise<void> | void;
+}
+
+const MAX_DOOR_PHOTO_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_DOOR_PHOTO_DATA_URL_LEN = 235_000;
+
+async function compressDoorPhotoFile(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Please choose a JPG, PNG, or WebP photo.');
+  }
+  if (file.size > MAX_DOOR_PHOTO_FILE_BYTES) {
+    throw new Error('Image must be 10 MB or smaller.');
+  }
+
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Could not read the selected photo.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Could not read the selected photo.'));
+    reader.readAsDataURL(file);
+  });
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Unsupported or corrupted image file.'));
+    el.src = rawDataUrl;
+  });
+
+  const maxDim = 640;
+  const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+  const targetW = Math.max(1, Math.round((img.naturalWidth || maxDim) * scale));
+  const targetH = Math.max(1, Math.round((img.naturalHeight || maxDim) * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Image processing is unavailable in this browser.');
+  }
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, targetW, targetH);
+  ctx.drawImage(img, 0, 0, targetW, targetH);
+
+  let compressed = canvas.toDataURL('image/jpeg', 0.78);
+  if (compressed.length > MAX_DOOR_PHOTO_DATA_URL_LEN) {
+    compressed = canvas.toDataURL('image/jpeg', 0.6);
+  }
+  if (compressed.length > MAX_DOOR_PHOTO_DATA_URL_LEN) {
+    const smaller = document.createElement('canvas');
+    smaller.width = Math.max(1, Math.round(targetW * 0.7));
+    smaller.height = Math.max(1, Math.round(targetH * 0.7));
+    const sCtx = smaller.getContext('2d');
+    if (sCtx) {
+      sCtx.fillStyle = '#ffffff';
+      sCtx.fillRect(0, 0, smaller.width, smaller.height);
+      sCtx.drawImage(img, 0, 0, smaller.width, smaller.height);
+      compressed = smaller.toDataURL('image/jpeg', 0.56);
+    }
+  }
+  if (compressed.length > MAX_DOOR_PHOTO_DATA_URL_LEN) {
+    throw new Error('Photo is still too large after compression. Try a simpler image.');
+  }
+  return compressed;
 }
 
 function toLatLngPoint(raw: unknown): LatLngPoint | null {
@@ -341,6 +415,7 @@ interface OrderRouteLayerProps {
   deliveryNotes?: string;
   deliveryPhone?: string;
   photoConfirmationRequested?: boolean;
+  deliveryPhotoDataUrl?: string;
   isLiveActive: boolean;
   isLivePaused: boolean;
   followCourier: boolean;
@@ -361,6 +436,7 @@ function OrderRouteLayer({
   deliveryNotes,
   deliveryPhone,
   photoConfirmationRequested,
+  deliveryPhotoDataUrl,
   isLiveActive,
   isLivePaused,
   followCourier,
@@ -386,6 +462,7 @@ function OrderRouteLayer({
   const remainingLineRef = useRef<{
     setMap: (m: unknown) => void;
     setPath: (path: LatLngPoint[]) => void;
+    setOptions: (opts: Record<string, unknown>) => void;
   } | null>(null);
 
   // Reset elapsed timer & info window when switching orders or stage
@@ -657,6 +734,37 @@ function OrderRouteLayer({
     );
   }, [sampled.sample, statusStep]);
 
+  // Smooth marching-dash animation along remaining live courier route polyline
+  useEffect(() => {
+    if (!isLiveActive || isLivePaused || statusStep === 4) return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+    let dashOffset = 0;
+    const timer = window.setInterval(() => {
+      if (!remainingLineRef.current) return;
+      dashOffset = (dashOffset + 2) % 24;
+      remainingLineRef.current.setOptions({
+        icons: [
+          {
+            icon: {
+              path: 'M 0,-1 0,1',
+              strokeOpacity: 0.78,
+              strokeColor: '#0284C7',
+              scale: 3,
+            },
+            offset: `${dashOffset}px`,
+            repeat: '12px',
+          },
+        ],
+      });
+    }, 120);
+    return () => window.clearInterval(timer);
+  }, [isLiveActive, isLivePaused, statusStep]);
+
   // Fit bounds when user clicks "Fit Route"
   useEffect(() => {
     if (fitTrigger === 0) return;
@@ -756,11 +864,19 @@ function OrderRouteLayer({
           }
         >
           <div
-            className={`courier-live-marker${isLivePaused ? ' is-paused' : ''}`}
+            className={`courier-live-marker${isLivePaused ? ' is-paused' : ' is-active'}`}
             role="button"
             aria-label={`Live courier ${courierProfile.name}`}
           >
-            {!isLivePaused && <span className="courier-live-pulse" aria-hidden="true" />}
+            {!isLivePaused && (
+              <>
+                <span className="courier-live-pulse" aria-hidden="true" />
+                <span
+                  className="courier-live-pulse is-secondary"
+                  aria-hidden="true"
+                />
+              </>
+            )}
             <span
               className="courier-live-heading-ring"
               style={{ transform: `rotate(${Math.round(courierHeading)}deg)` }}
@@ -804,6 +920,15 @@ function OrderRouteLayer({
               <span className="order-map-infowindow-note">
                 Photo confirmation drop-off requested
               </span>
+            )}
+            {deliveryPhotoDataUrl && (
+              <div className="order-map-infowindow-photo">
+                <img
+                  src={deliveryPhotoDataUrl}
+                  alt="Attached front door or gate reference"
+                />
+                <span>Door / gate photo attached</span>
+              </div>
             )}
           </div>
         </InfoWindow>
@@ -879,6 +1004,12 @@ export function OrderTrackingPanel({
   const [deliveryPhoneDraft, setDeliveryPhoneDraft] = useState<string>('');
   const [photoConfirmationDraft, setPhotoConfirmationDraft] =
     useState<boolean>(false);
+  const [deliveryPhotoDraft, setDeliveryPhotoDraft] = useState<string>('');
+  const [doorPhotoUploading, setDoorPhotoUploading] = useState<boolean>(false);
+  const [doorPhotoError, setDoorPhotoError] = useState<string | null>(null);
+  const [isDoorPhotoDragOver, setIsDoorPhotoDragOver] = useState<boolean>(false);
+  const [isDoorPhotoExpanded, setIsDoorPhotoExpanded] = useState<boolean>(false);
+  const doorPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const [savingNotes, setSavingNotes] = useState<boolean>(false);
   const [notesJustSaved, setNotesJustSaved] = useState<boolean>(false);
   const notesSavedTimerRef = useRef<number | null>(null);
@@ -946,17 +1077,21 @@ export function OrderTrackingPanel({
     return undefined;
   }, [activeOrder?.orderNumber, activeOrder?.statusStep]);
 
-  // Keep delivery notes, phone & photo confirmation inputs synced with the selected order
+  // Keep delivery notes, phone, photo confirmation & door photo synced with the selected order
   useEffect(() => {
     setDeliveryNotesDraft(activeOrder?.deliveryNotes ?? '');
     setDeliveryPhoneDraft(activeOrder?.deliveryPhone ?? '');
     setPhotoConfirmationDraft(Boolean(activeOrder?.photoConfirmationRequested));
+    setDeliveryPhotoDraft(activeOrder?.deliveryPhotoDataUrl ?? '');
+    setDoorPhotoError(null);
+    setIsDoorPhotoExpanded(false);
     setNotesJustSaved(false);
   }, [
     activeOrder?.orderNumber,
     activeOrder?.deliveryNotes,
     activeOrder?.deliveryPhone,
     activeOrder?.photoConfirmationRequested,
+    activeOrder?.deliveryPhotoDataUrl,
   ]);
 
   useEffect(() => {
@@ -1179,23 +1314,50 @@ export function OrderTrackingPanel({
   const savedDeliveryNotes = (activeOrder.deliveryNotes ?? '').trim();
   const savedDeliveryPhone = (activeOrder.deliveryPhone ?? '').trim();
   const savedPhotoConfirmation = Boolean(activeOrder.photoConfirmationRequested);
+  const savedDeliveryPhoto = (activeOrder.deliveryPhotoDataUrl ?? '').trim();
   const normalizedDraftNotes = deliveryNotesDraft.trim();
   const normalizedDraftPhone = deliveryPhoneDraft.trim();
+  const normalizedDraftDoorPhoto = deliveryPhotoDraft.trim();
   const hasSavedDeliveryDetails = Boolean(
-    savedDeliveryNotes || savedDeliveryPhone || savedPhotoConfirmation
+    savedDeliveryNotes ||
+      savedDeliveryPhone ||
+      savedPhotoConfirmation ||
+      savedDeliveryPhoto
   );
   const isDeliveryNotesDirty =
     normalizedDraftNotes !== savedDeliveryNotes ||
     normalizedDraftPhone !== savedDeliveryPhone ||
-    photoConfirmationDraft !== savedPhotoConfirmation;
+    photoConfirmationDraft !== savedPhotoConfirmation ||
+    normalizedDraftDoorPhoto !== savedDeliveryPhoto;
   const canEditDeliveryNotes =
     !isCancelledOrder && activeOrder.statusStep < 4 && Boolean(onUpdateDeliveryNotes);
   const fallbackProfilePhone = (defaultPhone ?? '').trim();
 
+  const handleDoorPhotoFile = async (file: File | null | undefined) => {
+    if (!file) return;
+    setDoorPhotoError(null);
+    setDoorPhotoUploading(true);
+    try {
+      const compressedDataUrl = await compressDoorPhotoFile(file);
+      setDeliveryPhotoDraft(compressedDataUrl);
+      setIsDoorPhotoExpanded(false);
+    } catch (err) {
+      setDoorPhotoError(
+        err instanceof Error ? err.message : 'Unable to attach that photo.'
+      );
+    } finally {
+      setDoorPhotoUploading(false);
+      if (doorPhotoInputRef.current) {
+        doorPhotoInputRef.current.value = '';
+      }
+    }
+  };
+
   const handleSaveDeliveryNotes = async (
     nextNotes: string,
     nextPhone: string,
-    nextPhotoConfirmation: boolean
+    nextPhotoConfirmation: boolean,
+    nextDoorPhoto: string
   ) => {
     if (!onUpdateDeliveryNotes || savingNotes) return;
     setSavingNotes(true);
@@ -1204,11 +1366,17 @@ export function OrderTrackingPanel({
         activeOrder.orderNumber,
         nextNotes,
         nextPhone,
-        nextPhotoConfirmation
+        nextPhotoConfirmation,
+        nextDoorPhoto
       );
       setDeliveryNotesDraft(nextNotes.trim().slice(0, 240));
       setDeliveryPhoneDraft(nextPhone.trim().slice(0, 32));
       setPhotoConfirmationDraft(nextPhotoConfirmation);
+      setDeliveryPhotoDraft(nextDoorPhoto.trim());
+      setDoorPhotoError(null);
+      if (!nextDoorPhoto.trim()) {
+        setIsDoorPhotoExpanded(false);
+      }
       setNotesJustSaved(true);
       if (notesSavedTimerRef.current !== null) {
         window.clearTimeout(notesSavedTimerRef.current);
@@ -1279,10 +1447,14 @@ export function OrderTrackingPanel({
             </span>
           ) : (
             <span
-              className={`order-tracking-status-tag is-step-${effectiveStep}`}
+              key={`status-tag-${activeOrder.orderNumber}-${effectiveStep}`}
+              className={`order-tracking-status-tag is-step-${effectiveStep}${isLiveCourierActive && !isLivePaused ? ' is-live' : ''}${cloudUpdatedStep === effectiveStep ? ' is-cloud-pop' : ''}`}
             >
               {isLiveCourierActive && (
-                <span className="order-live-dot" aria-hidden="true" />
+                <span
+                  className={`order-live-dot${isLivePaused ? ' is-paused' : ''}`}
+                  aria-hidden="true"
+                />
               )}
               {activeStage.label}
             </span>
@@ -1340,8 +1512,13 @@ export function OrderTrackingPanel({
       ) : (
         <>
           {/* Current Stage Summary Banner */}
-          <div className="order-tracking-headline-bar">
-            <div className="order-tracking-headline-copy">
+          <div
+            className={`order-tracking-headline-bar${isLiveCourierActive && !isLivePaused ? ' is-live' : ''}`}
+          >
+            <div
+              key={`headline-${activeOrder.orderNumber}-${effectiveStep}`}
+              className="order-tracking-headline-copy is-animated"
+            >
               <strong>{activeStage.headline}</strong>
               <span>{activeStage.detail}</span>
             </div>
@@ -1365,7 +1542,7 @@ export function OrderTrackingPanel({
           >
             <div className="order-timeline-rail" aria-hidden="true">
               <div
-                className="order-timeline-rail-fill"
+                className={`order-timeline-rail-fill${isLiveCourierActive && !isLivePaused ? ' is-live' : ''}`}
                 style={{ width: `${progressPct}%` }}
               />
             </div>
@@ -1402,9 +1579,14 @@ export function OrderTrackingPanel({
                   : 'Delivery Route Map'}
               </span>
               {liveTelemetry && isLiveCourierActive ? (
-                <span className="order-tracking-route-stats tabular-nums">
-                  {liveTelemetry.remainingDistanceLabel} left · ETA{' '}
-                  <strong>{liveTelemetry.etaClockTime}</strong>
+                <span
+                  className={`order-tracking-route-stats is-live-eta tabular-nums${isLivePaused ? ' is-paused' : ''}`}
+                >
+                  <span className="order-eta-pulse-dot" aria-hidden="true" />
+                  <span>
+                    {liveTelemetry.remainingDistanceLabel} left · ETA{' '}
+                    <strong>{liveTelemetry.etaClockTime}</strong>
+                  </span>
                 </span>
               ) : routeMetrics ? (
                 <span className="order-tracking-route-stats tabular-nums">
@@ -1449,7 +1631,7 @@ export function OrderTrackingPanel({
                     {isLiveCourierActive ? (
                       <button
                         type="button"
-                        className={`order-map-live-pill${isLivePaused ? ' is-paused' : ''}`}
+                        className={`order-map-live-pill${isLivePaused ? ' is-paused' : ' is-live'}`}
                         onClick={() => setIsLivePaused((prev) => !prev)}
                         title={
                           isLivePaused
@@ -1530,6 +1712,7 @@ export function OrderTrackingPanel({
                         deliveryNotes={savedDeliveryNotes}
                         deliveryPhone={savedDeliveryPhone}
                         photoConfirmationRequested={savedPhotoConfirmation}
+                        deliveryPhotoDataUrl={savedDeliveryPhoto || undefined}
                         isLiveActive={isLiveCourierActive}
                         isLivePaused={isLivePaused}
                         followCourier={followCourier}
@@ -1570,7 +1753,9 @@ export function OrderTrackingPanel({
                           </span>
                         </span>
                       </div>
-                      <span className="order-courier-pct-badge tabular-nums">
+                      <span
+                        className={`order-courier-pct-badge tabular-nums${!isLivePaused ? ' is-live' : ''}`}
+                      >
                         {liveTelemetry.progressPct}% en route
                       </span>
                     </div>
@@ -1587,7 +1772,9 @@ export function OrderTrackingPanel({
                         <Gauge size={12} aria-hidden="true" />
                         <span>{liveTelemetry.speedKmh} km/h</span>
                       </span>
-                      <span className="order-courier-metric is-gps">
+                      <span
+                        className={`order-courier-metric is-gps${isLivePaused ? ' is-paused' : ' is-live'}`}
+                      >
                         <Radio size={11} aria-hidden="true" />
                         <span>
                           {isLivePaused
@@ -1607,7 +1794,7 @@ export function OrderTrackingPanel({
                   {isLiveCourierActive && (
                     <span>
                       <i
-                        className="legend-swatch is-courier"
+                        className={`legend-swatch is-courier${!isLivePaused ? ' is-live' : ''}`}
                         aria-hidden="true"
                       />
                       Live Courier
@@ -1650,7 +1837,8 @@ export function OrderTrackingPanel({
                       void handleSaveDeliveryNotes(
                         deliveryNotesDraft,
                         deliveryPhoneDraft,
-                        photoConfirmationDraft
+                        photoConfirmationDraft,
+                        deliveryPhotoDraft
                       );
                     }
                   }}
@@ -1822,6 +2010,154 @@ export function OrderTrackingPanel({
                     </span>
                   </label>
 
+                  {/* Front Door / Gate Reference Photo Thumbnail Upload & Preview */}
+                  <div className="order-delivery-door-photo-block">
+                    <input
+                      ref={doorPhotoInputRef}
+                      id={`order-door-photo-${activeOrder.orderNumber}`}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="order-delivery-door-file-input"
+                      data-testid="order-door-photo-input"
+                      onChange={(e) =>
+                        void handleDoorPhotoFile(e.target.files?.[0])
+                      }
+                    />
+
+                    {deliveryPhotoDraft ? (
+                      <div
+                        className="order-delivery-door-preview-card"
+                        data-testid="order-door-photo-preview"
+                      >
+                        <div className="order-delivery-door-preview-row">
+                          <button
+                            type="button"
+                            className="order-delivery-door-thumb-btn"
+                            onClick={() =>
+                              setIsDoorPhotoExpanded((prev) => !prev)
+                            }
+                            aria-label={
+                              isDoorPhotoExpanded
+                                ? 'Collapse front door or gate photo preview'
+                                : 'Expand front door or gate photo preview'
+                            }
+                            title={
+                              isDoorPhotoExpanded
+                                ? 'Collapse preview'
+                                : 'Inspect photo'
+                            }
+                          >
+                            <img
+                              src={deliveryPhotoDraft}
+                              alt="Front door or gate reference thumbnail"
+                              className="order-delivery-door-thumb"
+                            />
+                            <span
+                              className="order-delivery-door-thumb-zoom"
+                              aria-hidden="true"
+                            >
+                              <ZoomIn size={11} />
+                            </span>
+                          </button>
+                          <div className="order-delivery-door-preview-meta">
+                            <strong>Front door / gate photo</strong>
+                            <span>
+                              {normalizedDraftDoorPhoto === savedDeliveryPhoto
+                                ? 'Attached for courier arrival'
+                                : 'Ready to send · Click Update Details'}
+                            </span>
+                          </div>
+                          <div className="order-delivery-door-preview-actions">
+                            <button
+                              type="button"
+                              className="order-delivery-door-action-btn"
+                              disabled={doorPhotoUploading || savingNotes}
+                              onClick={() => doorPhotoInputRef.current?.click()}
+                              title="Replace front door or gate photo"
+                            >
+                              Replace
+                            </button>
+                            <button
+                              type="button"
+                              className="order-delivery-door-remove-btn"
+                              disabled={doorPhotoUploading || savingNotes}
+                              onClick={() => {
+                                setDeliveryPhotoDraft('');
+                                setDoorPhotoError(null);
+                                setIsDoorPhotoExpanded(false);
+                              }}
+                              aria-label="Remove front door or gate photo"
+                              title="Remove photo"
+                            >
+                              <Trash2 size={12} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {isDoorPhotoExpanded && (
+                          <div className="order-delivery-door-expanded">
+                            <img
+                              src={deliveryPhotoDraft}
+                              alt="Expanded front door or gate reference for courier"
+                            />
+                            <button
+                              type="button"
+                              className="order-delivery-door-expanded-close"
+                              onClick={() => setIsDoorPhotoExpanded(false)}
+                              aria-label="Close expanded photo preview"
+                            >
+                              <X size={12} aria-hidden="true" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className={`order-delivery-door-upload-btn${isDoorPhotoDragOver ? ' is-drag-over' : ''}`}
+                        data-testid="order-door-photo-upload-btn"
+                        disabled={doorPhotoUploading || savingNotes}
+                        onClick={() => doorPhotoInputRef.current?.click()}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setIsDoorPhotoDragOver(true);
+                        }}
+                        onDragLeave={() => setIsDoorPhotoDragOver(false)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setIsDoorPhotoDragOver(false);
+                          void handleDoorPhotoFile(e.dataTransfer.files?.[0]);
+                        }}
+                      >
+                        <span
+                          className="order-delivery-door-upload-icon"
+                          aria-hidden="true"
+                        >
+                          <ImagePlus size={14} />
+                        </span>
+                        <span className="order-delivery-door-upload-copy">
+                          <strong>
+                            {doorPhotoUploading
+                              ? 'Optimizing photo…'
+                              : 'Attach front door or gate photo'}
+                          </strong>
+                          <span>
+                            Tap or drop JPG, PNG, WebP · Helps courier spot your entry
+                          </span>
+                        </span>
+                      </button>
+                    )}
+
+                    {doorPhotoError && (
+                      <span
+                        className="order-delivery-door-error"
+                        role="alert"
+                      >
+                        {doorPhotoError}
+                      </span>
+                    )}
+                  </div>
+
                   <div className="order-delivery-notes-footer">
                     <span className="order-delivery-notes-hint tabular-nums">
                       {deliveryNotesDraft.length}/240 · Live courier sync
@@ -1832,7 +2168,9 @@ export function OrderTrackingPanel({
                           type="button"
                           className="order-delivery-notes-clear-btn"
                           disabled={savingNotes}
-                          onClick={() => void handleSaveDeliveryNotes('', '', false)}
+                          onClick={() =>
+                            void handleSaveDeliveryNotes('', '', false, '')
+                          }
                         >
                           Clear
                         </button>
@@ -1841,7 +2179,7 @@ export function OrderTrackingPanel({
                         type="submit"
                         className="order-delivery-notes-save-btn"
                         data-testid="order-delivery-notes-save"
-                        disabled={savingNotes || !isDeliveryNotesDirty}
+                        disabled={savingNotes || doorPhotoUploading || !isDeliveryNotesDirty}
                       >
                         <Send size={12} aria-hidden="true" />
                         <span>
@@ -1882,6 +2220,15 @@ export function OrderTrackingPanel({
                     <span>Photo confirmation drop-off requested</span>
                   )}
                   {savedDeliveryNotes && <span>{savedDeliveryNotes}</span>}
+                  {savedDeliveryPhoto && (
+                    <div className="order-delivery-readonly-photo">
+                      <img
+                        src={savedDeliveryPhoto}
+                        alt="Front door or gate reference attached for courier"
+                      />
+                      <span>Front door / gate reference photo</span>
+                    </div>
+                  )}
                 </div>
               </div>
             ) : null}

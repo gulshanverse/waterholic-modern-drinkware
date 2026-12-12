@@ -163,7 +163,8 @@ interface AuthContextValue {
     order: OrderRecord,
     deliveryNotes: string,
     deliveryPhone?: string,
-    photoConfirmationRequested?: boolean
+    photoConfirmationRequested?: boolean,
+    deliveryPhotoDataUrl?: string
   ) => Promise<boolean>;
   subscribeProductQuestions: (
     productId: string,
@@ -588,6 +589,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             photoConfirmationRequested:
               typeof data.photoConfirmationRequested === 'boolean'
                 ? data.photoConfirmationRequested
+                : undefined,
+            deliveryPhotoDataUrl:
+              typeof data.deliveryPhotoDataUrl === 'string' &&
+              data.deliveryPhotoDataUrl.startsWith('data:image/')
+                ? data.deliveryPhotoDataUrl
                 : undefined,
           };
         });
@@ -1177,6 +1183,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (typeof order.photoConfirmationRequested === 'boolean') {
           docPayload.photoConfirmationRequested = order.photoConfirmationRequested;
         }
+        if (
+          typeof order.deliveryPhotoDataUrl === 'string' &&
+          order.deliveryPhotoDataUrl.startsWith('data:image/') &&
+          order.deliveryPhotoDataUrl.length <= 240000
+        ) {
+          docPayload.deliveryPhotoDataUrl = order.deliveryPhotoDataUrl;
+        }
         await setDoc(doc(db, 'users', user.uid, 'orders', safeId), docPayload);
         // Feed multi-item checkout baskets into Frequently Bought Together co-purchase patterns
         const uniqueOrderProductIds = Array.from(
@@ -1283,7 +1296,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       order: OrderRecord,
       deliveryNotes: string,
       deliveryPhone?: string,
-      photoConfirmationRequested?: boolean
+      photoConfirmationRequested?: boolean,
+      deliveryPhotoDataUrl?: string
     ): Promise<boolean> => {
       if (!user) return false;
       const ordersCol = collection(db, 'users', user.uid, 'orders');
@@ -1313,6 +1327,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         if (typeof photoConfirmationRequested === 'boolean') {
           updatePayload.photoConfirmationRequested = photoConfirmationRequested;
+        }
+        if (typeof deliveryPhotoDataUrl === 'string') {
+          const cleanedPhoto = deliveryPhotoDataUrl.trim();
+          if (
+            cleanedPhoto === '' ||
+            (cleanedPhoto.startsWith('data:image/') &&
+              cleanedPhoto.length <= 240000)
+          ) {
+            updatePayload.deliveryPhotoDataUrl = cleanedPhoto;
+          }
         }
         await updateDoc(ref, updatePayload);
         return true;

@@ -273,9 +273,11 @@ export function DropoffRouteMiniMap({
           ? `${liveTelemetry.remainingDistanceLabel} left`
           : `${formatDistanceLabel(remainingMeters)} left`;
 
+  const isRouteLive = statusStep < 4 && !isLivePaused;
+
   return (
     <div
-      className="order-dropoff-minimap-card"
+      className={`order-dropoff-minimap-card${isRouteLive ? ' is-live' : ''}${statusStep === 4 ? ' is-arrived' : ''}`}
       aria-label="Interactive courier route mini-map and estimated drop-off coordinates"
       data-testid="order-dropoff-minimap"
     >
@@ -284,7 +286,12 @@ export function DropoffRouteMiniMap({
           <Compass size={12} aria-hidden="true" />
           <span>Route Mini-Map</span>
         </span>
-        <span className="order-minimap-dist tabular-nums">{distanceText}</span>
+        <span
+          className={`order-minimap-dist tabular-nums${statusStep === 4 ? ' is-arrived' : isRouteLive ? ' is-live' : ' is-paused'}`}
+        >
+          <span className="order-minimap-status-dot" aria-hidden="true" />
+          <span>{distanceText}</span>
+        </span>
       </div>
 
       <div className="order-minimap-viewport">
@@ -331,12 +338,12 @@ export function DropoffRouteMiniMap({
             fill={`url(#minimap-grid-${orderNumber})`}
           />
 
-          {/* Remaining Route Segment (Dashed) */}
+          {/* Remaining Route Segment (Animated Flowing Dashes) */}
           {remainingPointsStr && (
             <polyline
               points={remainingPointsStr}
               fill="none"
-              className="order-minimap-route-remaining"
+              className={`order-minimap-route-remaining${isRouteLive ? ' is-flowing' : ''}`}
               strokeWidth="2.4"
               strokeDasharray="4 4"
               strokeLinecap="round"
@@ -344,16 +351,28 @@ export function DropoffRouteMiniMap({
             />
           )}
 
-          {/* Completed Route Segment (Solid Live Cyan) */}
+          {/* Completed Route Segment (Glowing Live Cyan) */}
           {completedPointsStr && (
-            <polyline
-              points={completedPointsStr}
-              fill="none"
-              stroke={`url(#minimap-route-grad-${orderNumber})`}
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
+            <>
+              {isRouteLive && (
+                <polyline
+                  points={completedPointsStr}
+                  fill="none"
+                  className="order-minimap-route-glow"
+                  strokeWidth="6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+              <polyline
+                points={completedPointsStr}
+                fill="none"
+                stroke={`url(#minimap-route-grad-${orderNumber})`}
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </>
           )}
 
           {/* Dispatch Hub Marker */}
@@ -385,6 +404,12 @@ export function DropoffRouteMiniMap({
                 ? 'Custom drop-off pin'
                 : 'Estimated drop-off location'}
             </title>
+            {(isRouteLive || statusStep === 4) && (
+              <circle
+                r="11"
+                className={`order-minimap-dropoff-pulse${pinnedDropoff || statusStep === 4 ? ' is-confirmed' : ''}`}
+              />
+            )}
             <circle
               r="11"
               fill={pinnedDropoff ? 'rgba(5, 150, 105, 0.16)' : 'rgba(2, 132, 199, 0.14)'}
@@ -413,7 +438,13 @@ export function DropoffRouteMiniMap({
             >
               <title>{courierName} (Live Courier)</title>
               {!isLivePaused && (
-                <circle r="10" className="order-minimap-courier-pulse" />
+                <>
+                  <circle r="10" className="order-minimap-courier-pulse" />
+                  <circle
+                    r="10"
+                    className="order-minimap-courier-pulse is-secondary"
+                  />
+                </>
               )}
               <g transform={`rotate(${Math.round(courierHeading)})`}>
                 <polygon
@@ -465,8 +496,13 @@ export function DropoffRouteMiniMap({
           </button>
         </div>
 
-        <span className="order-minimap-tip-badge">
-          {pinnedDropoff ? 'Custom pin set' : 'Click map to pin drop-off'}
+        <span
+          className={`order-minimap-tip-badge${pinnedDropoff ? ' is-pinned' : ''}`}
+        >
+          <span className="order-minimap-tip-dot" aria-hidden="true" />
+          <span>
+            {pinnedDropoff ? 'Custom pin set' : 'Click map to pin drop-off'}
+          </span>
         </span>
       </div>
 

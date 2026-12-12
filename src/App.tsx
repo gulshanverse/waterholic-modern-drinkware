@@ -2552,7 +2552,8 @@ export default function App() {
       orderNumber: string,
       notes: string,
       phone?: string,
-      photoConfirmationRequested?: boolean
+      photoConfirmationRequested?: boolean,
+      deliveryPhotoDataUrl?: string
     ) => {
       const target = orders.find((o) => o.orderNumber === orderNumber);
       if (!target) return;
@@ -2565,6 +2566,15 @@ export default function App() {
         typeof photoConfirmationRequested === 'boolean'
           ? photoConfirmationRequested
           : Boolean(target.photoConfirmationRequested);
+      const rawDoorPhoto =
+        typeof deliveryPhotoDataUrl === 'string'
+          ? deliveryPhotoDataUrl.trim()
+          : (target.deliveryPhotoDataUrl ?? '');
+      const safeDoorPhoto =
+        rawDoorPhoto === '' ||
+        (rawDoorPhoto.startsWith('data:image/') && rawDoorPhoto.length <= 240000)
+          ? rawDoorPhoto
+          : (target.deliveryPhotoDataUrl ?? '');
       setOrders((prev) =>
         prev.map((o) =>
           o.orderNumber === orderNumber
@@ -2573,6 +2583,7 @@ export default function App() {
                 deliveryNotes: safeNotes,
                 deliveryPhone: safePhone,
                 photoConfirmationRequested: safePhoto,
+                deliveryPhotoDataUrl: safeDoorPhoto || undefined,
               }
             : o
         )
@@ -2582,11 +2593,12 @@ export default function App() {
           target,
           safeNotes,
           safePhone,
-          safePhoto
+          safePhoto,
+          safeDoorPhoto
         );
       }
       showToast(
-        safeNotes || safePhone || safePhoto
+        safeNotes || safePhone || safePhoto || safeDoorPhoto
           ? `Courier delivery details updated for #${orderNumber}.`
           : `Delivery preferences cleared for #${orderNumber}.`
       );

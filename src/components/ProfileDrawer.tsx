@@ -136,7 +136,8 @@ interface ProfileDrawerProps {
     orderNumber: string,
     notes: string,
     phone?: string,
-    photoConfirmationRequested?: boolean
+    photoConfirmationRequested?: boolean,
+    deliveryPhotoDataUrl?: string
   ) => Promise<void> | void;
   pendingReferralCode?: string | null;
   onShowToast?: (message: string) => void;
