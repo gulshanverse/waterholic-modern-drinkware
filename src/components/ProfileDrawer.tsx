@@ -137,7 +137,8 @@ interface ProfileDrawerProps {
     notes: string,
     phone?: string,
     photoConfirmationRequested?: boolean,
-    deliveryPhotoDataUrl?: string
+    deliveryPhotoDataUrl?: string,
+    ringDoorbellOnArrival?: boolean
   ) => Promise<void> | void;
   pendingReferralCode?: string | null;
   onShowToast?: (message: string) => void;

@@ -18228,6 +18228,187 @@ h4 {
   color: var(--accent);
 }
 
+/* Live Courier Arrival Countdown Timer (.order-tracking-section) */
+.order-tracking-section .order-arrival-countdown-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(2, 132, 199, 0.26);
+  background: linear-gradient(
+    135deg,
+    rgba(2, 132, 199, 0.08) 0%,
+    rgba(14, 165, 233, 0.03) 100%
+  );
+  transition: border-color 0.22s ease, background 0.22s ease;
+}
+
+[data-theme='dark'] .order-tracking-section .order-arrival-countdown-card {
+  border-color: rgba(56, 189, 248, 0.28);
+  background: linear-gradient(
+    135deg,
+    rgba(56, 189, 248, 0.11) 0%,
+    rgba(14, 165, 233, 0.04) 100%
+  );
+}
+
+.order-tracking-section .order-arrival-countdown-card.is-arriving-soon {
+  border-color: rgba(5, 150, 105, 0.34);
+  background: linear-gradient(
+    135deg,
+    rgba(5, 150, 105, 0.09) 0%,
+    rgba(16, 185, 129, 0.03) 100%
+  );
+}
+
+.order-tracking-section .order-arrival-countdown-card.is-paused {
+  border-color: var(--border);
+  background: var(--bg-subtle, rgba(15, 23, 42, 0.03));
+}
+
+.order-tracking-section .order-arrival-countdown-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.order-tracking-section .order-arrival-countdown-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.order-tracking-section .order-arrival-countdown-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: rgba(2, 132, 199, 0.14);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.order-tracking-section .order-arrival-countdown-card.is-live .order-arrival-countdown-icon {
+  animation: orderStatusBadgeGlow 2.6s ease-in-out infinite;
+}
+
+.order-tracking-section .order-arrival-countdown-card.is-arriving-soon .order-arrival-countdown-icon {
+  background: rgba(5, 150, 105, 0.15);
+  color: #059669;
+}
+
+[data-theme='dark'] .order-tracking-section .order-arrival-countdown-card.is-arriving-soon .order-arrival-countdown-icon {
+  color: #34d399;
+}
+
+.order-tracking-section .order-arrival-countdown-card.is-paused .order-arrival-countdown-icon {
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--text-secondary);
+  animation: none;
+}
+
+.order-tracking-section .order-arrival-countdown-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.order-tracking-section .order-arrival-countdown-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.order-tracking-section .order-arrival-countdown-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.25;
+}
+
+.order-tracking-section .order-arrival-countdown-readout {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  flex-shrink: 0;
+  text-align: right;
+}
+
+.order-tracking-section .order-arrival-countdown-mins {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--accent);
+}
+
+.order-tracking-section .order-arrival-countdown-card.is-arriving-soon .order-arrival-countdown-mins {
+  color: #059669;
+}
+
+[data-theme='dark'] .order-tracking-section .order-arrival-countdown-card.is-arriving-soon .order-arrival-countdown-mins {
+  color: #34d399;
+}
+
+.order-tracking-section .order-arrival-countdown-card.is-paused .order-arrival-countdown-mins {
+  color: var(--text-secondary);
+}
+
+.order-tracking-section .order-arrival-countdown-clock {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1.2;
+}
+
+.order-tracking-section .order-arrival-countdown-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--border));
+  overflow: hidden;
+}
+
+.order-tracking-section .order-arrival-countdown-fill {
+  position: relative;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0ea5e9 0%, #0284c7 100%);
+  transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+}
+
+.order-tracking-section .order-arrival-countdown-card.is-arriving-soon .order-arrival-countdown-fill {
+  background: linear-gradient(90deg, #10b981 0%, #059669 100%);
+}
+
+.order-tracking-section .order-arrival-countdown-card.is-live .order-arrival-countdown-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.65) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: orderTimelineShimmer 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 /* 4-Stage Visual Progress Timeline */
 .order-timeline {
   position: relative;
@@ -19059,6 +19240,12 @@ h4 {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.order-delivery-toggles-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .order-delivery-photo-toggle {

@@ -135,7 +135,7 @@ service cloud.firestore {
           'items', 'subtotal', 'discountAmount', 'discountLabel',
           'giftWrapTotal', 'shippingCost', 'total', 'statusStep',
           'orderState', 'cancellationReason', 'cancelledAt', 'returnRequest',
-          'deliveryNotes', 'deliveryPhone', 'photoConfirmationRequested', 'deliveryPhotoDataUrl', 'createdAt', 'updatedAt'
+          'deliveryNotes', 'deliveryPhone', 'photoConfirmationRequested', 'ringDoorbellOnArrival', 'deliveryPhotoDataUrl', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
         && data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 40
@@ -162,6 +162,7 @@ service cloud.firestore {
         && (!('deliveryNotes' in data) || (data.deliveryNotes is string && data.deliveryNotes.size() <= 240))
         && (!('deliveryPhone' in data) || (data.deliveryPhone is string && data.deliveryPhone.size() <= 32))
         && (!('photoConfirmationRequested' in data) || data.photoConfirmationRequested is bool)
+        && (!('ringDoorbellOnArrival' in data) || data.ringDoorbellOnArrival is bool)
         && (!('deliveryPhotoDataUrl' in data) || (
           data.deliveryPhotoDataUrl is string
           && data.deliveryPhotoDataUrl.size() <= 240000
@@ -1191,7 +1192,7 @@ service cloud.firestore {
                 (
                   existing().statusStep != 4
                   && (!('orderState' in existing()) || existing().orderState == 'active')
-                  && incoming().diff(existing()).affectedKeys().hasOnly(['address', 'deliveryNotes', 'deliveryPhone', 'photoConfirmationRequested', 'deliveryPhotoDataUrl', 'updatedAt'])
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['address', 'deliveryNotes', 'deliveryPhone', 'photoConfirmationRequested', 'ringDoorbellOnArrival', 'deliveryPhotoDataUrl', 'updatedAt'])
                 ) ||
                 // Action 2: Self-service order cancellation prior to delivery
                 (

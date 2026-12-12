@@ -9,6 +9,7 @@ import {
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
 import {
+  BellRing,
   Camera,
   Check,
   CheckCircle2,
@@ -30,6 +31,7 @@ import {
   RotateCcw,
   Send,
   Star,
+  Timer,
   Trash2,
   Truck,
   X,
@@ -107,9 +109,36 @@ interface LiveCourierTelemetry {
   progressPct: number;
   remainingDistanceLabel: string;
   remainingDurationLabel: string;
+  remainingSeconds: number;
   etaClockTime: string;
   speedKmh: number;
   secondsSincePing: number;
+}
+
+function estimateFallbackArrivalSeconds(
+  orderNumber: string,
+  step: TrackingStep,
+  deliverySpeed?: 'standard' | 'priority'
+): number {
+  let hash = 0;
+  for (let i = 0; i < orderNumber.length; i += 1) {
+    hash = (hash * 31 + orderNumber.charCodeAt(i)) >>> 0;
+  }
+  const jitterSecs = (hash % 300) + 15; // 15s – 5m15s deterministic variance
+  const speedFactor = deliverySpeed === 'priority' ? 0.78 : 1;
+  const baseMinutes = step === 1 ? 34 : step === 2 ? 20 : step === 3 ? 8 : 0;
+  if (baseMinutes === 0) return 0;
+  return Math.max(60, Math.round((baseMinutes * 60 + jitterSecs) * speedFactor));
+}
+
+function formatCountdownClock(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  const mm = String(mins).padStart(2, '0');
+  const ss = String(secs).padStart(2, '0');
+  return hrs > 0 ? `${hrs}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
 const GATE_ENTRY_PRESETS = [
@@ -137,7 +166,8 @@ interface OrderTrackingPanelProps {
     notes: string,
     phone?: string,
     photoConfirmationRequested?: boolean,
-    deliveryPhotoDataUrl?: string
+    deliveryPhotoDataUrl?: string,
+    ringDoorbellOnArrival?: boolean
   ) => Promise<void> | void;
 }
 
@@ -415,6 +445,7 @@ interface OrderRouteLayerProps {
   deliveryNotes?: string;
   deliveryPhone?: string;
   photoConfirmationRequested?: boolean;
+  ringDoorbellOnArrival?: boolean;
   deliveryPhotoDataUrl?: string;
   isLiveActive: boolean;
   isLivePaused: boolean;
@@ -436,6 +467,7 @@ function OrderRouteLayer({
   deliveryNotes,
   deliveryPhone,
   photoConfirmationRequested,
+  ringDoorbellOnArrival,
   deliveryPhotoDataUrl,
   isLiveActive,
   isLivePaused,
@@ -793,7 +825,8 @@ function OrderRouteLayer({
 
     const remainingFraction = Math.max(0.02, 1 - sampled.progress);
     const remainingMs = Math.max(60_000, Math.round(routeDurationMs * remainingFraction));
-    const remainingMins = Math.max(1, Math.round(remainingMs / 60_000));
+    const remainingSeconds = Math.max(15, Math.round(remainingMs / 1000));
+    const remainingMins = Math.max(1, Math.ceil(remainingSeconds / 60));
     const speedKmh = computeLiveSpeedKmh(statusStep, elapsedSeconds);
 
     onTelemetryUpdate({
@@ -804,6 +837,7 @@ function OrderRouteLayer({
         sampled.sample.remainingDistanceMeters
       ),
       remainingDurationLabel: formatDurationLabel(remainingMs),
+      remainingSeconds,
       etaClockTime: formatEtaArrivalTime(remainingMins),
       speedKmh,
       secondsSincePing,
@@ -921,6 +955,11 @@ function OrderRouteLayer({
                 Photo confirmation drop-off requested
               </span>
             )}
+            {ringDoorbellOnArrival && (
+              <span className="order-map-infowindow-note">
+                Ring doorbell upon arrival
+              </span>
+            )}
             {deliveryPhotoDataUrl && (
               <div className="order-map-infowindow-photo">
                 <img
@@ -1004,6 +1043,7 @@ export function OrderTrackingPanel({
   const [deliveryPhoneDraft, setDeliveryPhoneDraft] = useState<string>('');
   const [photoConfirmationDraft, setPhotoConfirmationDraft] =
     useState<boolean>(false);
+  const [ringDoorbellDraft, setRingDoorbellDraft] = useState<boolean>(false);
   const [deliveryPhotoDraft, setDeliveryPhotoDraft] = useState<string>('');
   const [doorPhotoUploading, setDoorPhotoUploading] = useState<boolean>(false);
   const [doorPhotoError, setDoorPhotoError] = useState<string | null>(null);
@@ -1018,6 +1058,8 @@ export function OrderTrackingPanel({
   const prevCloudStepRef = useRef<{ orderNumber: string; step: TrackingStep } | null>(
     null
   );
+  const [countdownSeconds, setCountdownSeconds] = useState<number>(0);
+  const syncedRouteSignatureRef = useRef<string>('');
 
   // Sync external focusedOrderNumber when user clicks "Live Map" on a specific order card
   useEffect(() => {
@@ -1082,6 +1124,7 @@ export function OrderTrackingPanel({
     setDeliveryNotesDraft(activeOrder?.deliveryNotes ?? '');
     setDeliveryPhoneDraft(activeOrder?.deliveryPhone ?? '');
     setPhotoConfirmationDraft(Boolean(activeOrder?.photoConfirmationRequested));
+    setRingDoorbellDraft(Boolean(activeOrder?.ringDoorbellOnArrival));
     setDeliveryPhotoDraft(activeOrder?.deliveryPhotoDataUrl ?? '');
     setDoorPhotoError(null);
     setIsDoorPhotoExpanded(false);
@@ -1091,6 +1134,7 @@ export function OrderTrackingPanel({
     activeOrder?.deliveryNotes,
     activeOrder?.deliveryPhone,
     activeOrder?.photoConfirmationRequested,
+    activeOrder?.ringDoorbellOnArrival,
     activeOrder?.deliveryPhotoDataUrl,
   ]);
 
@@ -1286,6 +1330,59 @@ export function OrderTrackingPanel({
     return null;
   }, [originGeo, destinationGeo, activeOrder]);
 
+  const activeStepForTimer: TrackingStep =
+    previewStep ?? activeOrder?.statusStep ?? 1;
+  const isTimerOrderActive =
+    Boolean(activeOrder) &&
+    activeOrder?.orderState !== 'cancelled' &&
+    activeStepForTimer < 4;
+
+  // Reset countdown baseline when switching orders or tracking stages
+  useEffect(() => {
+    if (!activeOrder || !isTimerOrderActive) {
+      setCountdownSeconds(0);
+      syncedRouteSignatureRef.current = '';
+      return;
+    }
+    const baseline = estimateFallbackArrivalSeconds(
+      activeOrder.orderNumber,
+      activeStepForTimer,
+      activeOrder.deliverySpeed
+    );
+    setCountdownSeconds(baseline);
+    syncedRouteSignatureRef.current = '';
+  }, [
+    activeOrder?.orderNumber,
+    activeOrder?.deliverySpeed,
+    activeStepForTimer,
+    isTimerOrderActive,
+  ]);
+
+  // Lock countdown onto live Google Maps route duration once telemetry resolves
+  useEffect(() => {
+    if (!activeOrder || !isTimerOrderActive || !liveTelemetry) return;
+    const signature = `${activeOrder.orderNumber}:${activeStepForTimer}:${routeMetrics?.durationMillis ?? 'fallback'}`;
+    if (syncedRouteSignatureRef.current !== signature) {
+      syncedRouteSignatureRef.current = signature;
+      setCountdownSeconds(liveTelemetry.remainingSeconds);
+    }
+  }, [
+    activeOrder,
+    activeStepForTimer,
+    isTimerOrderActive,
+    liveTelemetry,
+    routeMetrics?.durationMillis,
+  ]);
+
+  // 1-second live arrival countdown ticker
+  useEffect(() => {
+    if (!isTimerOrderActive || isLivePaused) return;
+    const timer = window.setInterval(() => {
+      setCountdownSeconds((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isTimerOrderActive, isLivePaused]);
+
   if (!activeOrder) return null;
 
   const effectiveStep: TrackingStep = previewStep ?? activeOrder.statusStep;
@@ -1296,6 +1393,16 @@ export function OrderTrackingPanel({
     ((effectiveStep - 1) / (ORDER_TRACKING_STAGES.length - 1)) * 100;
   const isLatestOrder = activeOrder.orderNumber === orders[0]?.orderNumber;
   const isLiveCourierActive = !isCancelledOrder && effectiveStep < 4;
+  const countdownMinutesLeft =
+    countdownSeconds > 0 ? Math.ceil(countdownSeconds / 60) : 0;
+  const countdownClockText = formatCountdownClock(countdownSeconds);
+  const countdownEtaClock =
+    countdownSeconds > 0
+      ? formatEtaArrivalTime(Math.max(1, Math.ceil(countdownSeconds / 60)))
+      : 'Now';
+  const countdownBarPct = liveTelemetry
+    ? liveTelemetry.progressPct
+    : Math.min(96, Math.max(14, Math.round(progressPct + 22)));
 
   const renderStageIcon = (step: TrackingStep, done: boolean, active: boolean) => {
     if (done && !active) return <Check size={13} aria-hidden="true" />;
@@ -1314,6 +1421,7 @@ export function OrderTrackingPanel({
   const savedDeliveryNotes = (activeOrder.deliveryNotes ?? '').trim();
   const savedDeliveryPhone = (activeOrder.deliveryPhone ?? '').trim();
   const savedPhotoConfirmation = Boolean(activeOrder.photoConfirmationRequested);
+  const savedRingDoorbell = Boolean(activeOrder.ringDoorbellOnArrival);
   const savedDeliveryPhoto = (activeOrder.deliveryPhotoDataUrl ?? '').trim();
   const normalizedDraftNotes = deliveryNotesDraft.trim();
   const normalizedDraftPhone = deliveryPhoneDraft.trim();
@@ -1322,12 +1430,14 @@ export function OrderTrackingPanel({
     savedDeliveryNotes ||
       savedDeliveryPhone ||
       savedPhotoConfirmation ||
+      savedRingDoorbell ||
       savedDeliveryPhoto
   );
   const isDeliveryNotesDirty =
     normalizedDraftNotes !== savedDeliveryNotes ||
     normalizedDraftPhone !== savedDeliveryPhone ||
     photoConfirmationDraft !== savedPhotoConfirmation ||
+    ringDoorbellDraft !== savedRingDoorbell ||
     normalizedDraftDoorPhoto !== savedDeliveryPhoto;
   const canEditDeliveryNotes =
     !isCancelledOrder && activeOrder.statusStep < 4 && Boolean(onUpdateDeliveryNotes);
@@ -1357,7 +1467,8 @@ export function OrderTrackingPanel({
     nextNotes: string,
     nextPhone: string,
     nextPhotoConfirmation: boolean,
-    nextDoorPhoto: string
+    nextDoorPhoto: string,
+    nextRingDoorbell: boolean
   ) => {
     if (!onUpdateDeliveryNotes || savingNotes) return;
     setSavingNotes(true);
@@ -1367,11 +1478,13 @@ export function OrderTrackingPanel({
         nextNotes,
         nextPhone,
         nextPhotoConfirmation,
-        nextDoorPhoto
+        nextDoorPhoto,
+        nextRingDoorbell
       );
       setDeliveryNotesDraft(nextNotes.trim().slice(0, 240));
       setDeliveryPhoneDraft(nextPhone.trim().slice(0, 32));
       setPhotoConfirmationDraft(nextPhotoConfirmation);
+      setRingDoorbellDraft(nextRingDoorbell);
       setDeliveryPhotoDraft(nextDoorPhoto.trim());
       setDoorPhotoError(null);
       if (!nextDoorPhoto.trim()) {
@@ -1533,6 +1646,71 @@ export function OrderTrackingPanel({
               </button>
             )}
           </div>
+
+          {/* Live Courier Arrival Countdown Timer */}
+          {isLiveCourierActive && (
+            <div
+              className={`order-arrival-countdown-card${isLivePaused ? ' is-paused' : ' is-live'}${countdownSeconds <= 180 ? ' is-arriving-soon' : ''}`}
+              role="timer"
+              aria-live="off"
+              aria-label={`Estimated courier arrival in ${countdownMinutesLeft > 0 ? `${countdownMinutesLeft} minutes` : 'moments'}`}
+              data-testid="order-arrival-countdown"
+            >
+              <div className="order-arrival-countdown-top">
+                <div className="order-arrival-countdown-left">
+                  <span
+                    className="order-arrival-countdown-icon"
+                    aria-hidden="true"
+                  >
+                    <Timer size={15} />
+                  </span>
+                  <div className="order-arrival-countdown-copy">
+                    <span className="order-arrival-countdown-kicker">
+                      {isLivePaused
+                        ? 'Arrival Countdown Paused'
+                        : countdownSeconds === 0
+                          ? 'Courier Arriving'
+                          : 'Estimated Courier Arrival'}
+                    </span>
+                    <div className="order-arrival-countdown-sub tabular-nums">
+                      <span>Est. drop-off {countdownEtaClock}</span>
+                      <span>·</span>
+                      <span>{courierProfile.name.split(' ')[0]} en route</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="order-arrival-countdown-readout tabular-nums">
+                  <strong
+                    className="order-arrival-countdown-mins"
+                    data-testid="order-arrival-countdown-mins"
+                  >
+                    {countdownMinutesLeft > 0
+                      ? `${countdownMinutesLeft} min`
+                      : 'Arriving'}
+                  </strong>
+                  <span
+                    className="order-arrival-countdown-clock"
+                    data-testid="order-arrival-countdown-clock"
+                  >
+                    {countdownSeconds > 0
+                      ? `${countdownClockText} left`
+                      : 'At your address'}
+                  </span>
+                </div>
+              </div>
+
+              <div
+                className="order-arrival-countdown-track"
+                aria-hidden="true"
+              >
+                <div
+                  className="order-arrival-countdown-fill"
+                  style={{ width: `${countdownBarPct}%` }}
+                />
+              </div>
+            </div>
+          )}
 
           {/* 4-Stage Visual Progress Timeline */}
           <div
@@ -1712,6 +1890,7 @@ export function OrderTrackingPanel({
                         deliveryNotes={savedDeliveryNotes}
                         deliveryPhone={savedDeliveryPhone}
                         photoConfirmationRequested={savedPhotoConfirmation}
+                        ringDoorbellOnArrival={savedRingDoorbell}
                         deliveryPhotoDataUrl={savedDeliveryPhoto || undefined}
                         isLiveActive={isLiveCourierActive}
                         isLivePaused={isLivePaused}
@@ -1838,7 +2017,8 @@ export function OrderTrackingPanel({
                         deliveryNotesDraft,
                         deliveryPhoneDraft,
                         photoConfirmationDraft,
-                        deliveryPhotoDraft
+                        deliveryPhotoDraft,
+                        ringDoorbellDraft
                       );
                     }
                   }}
@@ -1988,27 +2168,54 @@ export function OrderTrackingPanel({
                     placeholder="Add gate code, porch drop-off spot, or call instructions for your courier..."
                   />
 
-                  {/* Photo Confirmation Drop-Off Checkbox */}
-                  <label
-                    htmlFor={`order-photo-confirm-${activeOrder.orderNumber}`}
-                    className={`order-delivery-photo-toggle${photoConfirmationDraft ? ' is-checked' : ''}`}
+                  {/* Delivery Arrival Preference Toggles */}
+                  <div
+                    className="order-delivery-toggles-group"
+                    role="group"
+                    aria-label="Arrival delivery preferences"
                   >
-                    <input
-                      id={`order-photo-confirm-${activeOrder.orderNumber}`}
-                      type="checkbox"
-                      className="order-delivery-photo-checkbox"
-                      data-testid="order-photo-confirmation-checkbox"
-                      checked={photoConfirmationDraft}
-                      onChange={(e) => setPhotoConfirmationDraft(e.target.checked)}
-                    />
-                    <span className="order-delivery-photo-icon" aria-hidden="true">
-                      <Camera size={13} />
-                    </span>
-                    <span className="order-delivery-photo-copy">
-                      <strong>Request photo confirmation drop-off</strong>
-                      <span>Courier snaps a drop-off photo upon arrival</span>
-                    </span>
-                  </label>
+                    <label
+                      htmlFor={`order-photo-confirm-${activeOrder.orderNumber}`}
+                      className={`order-delivery-photo-toggle${photoConfirmationDraft ? ' is-checked' : ''}`}
+                    >
+                      <input
+                        id={`order-photo-confirm-${activeOrder.orderNumber}`}
+                        type="checkbox"
+                        className="order-delivery-photo-checkbox"
+                        data-testid="order-photo-confirmation-checkbox"
+                        checked={photoConfirmationDraft}
+                        onChange={(e) => setPhotoConfirmationDraft(e.target.checked)}
+                      />
+                      <span className="order-delivery-photo-icon" aria-hidden="true">
+                        <Camera size={13} />
+                      </span>
+                      <span className="order-delivery-photo-copy">
+                        <strong>Request photo confirmation drop-off</strong>
+                        <span>Courier snaps a drop-off photo upon arrival</span>
+                      </span>
+                    </label>
+
+                    <label
+                      htmlFor={`order-ring-doorbell-${activeOrder.orderNumber}`}
+                      className={`order-delivery-photo-toggle${ringDoorbellDraft ? ' is-checked' : ''}`}
+                    >
+                      <input
+                        id={`order-ring-doorbell-${activeOrder.orderNumber}`}
+                        type="checkbox"
+                        className="order-delivery-photo-checkbox"
+                        data-testid="order-ring-doorbell-checkbox"
+                        checked={ringDoorbellDraft}
+                        onChange={(e) => setRingDoorbellDraft(e.target.checked)}
+                      />
+                      <span className="order-delivery-photo-icon" aria-hidden="true">
+                        <BellRing size={13} />
+                      </span>
+                      <span className="order-delivery-photo-copy">
+                        <strong>Ring doorbell upon arrival</strong>
+                        <span>Alert you when the courier arrives at your door</span>
+                      </span>
+                    </label>
+                  </div>
 
                   {/* Front Door / Gate Reference Photo Thumbnail Upload & Preview */}
                   <div className="order-delivery-door-photo-block">
@@ -2169,7 +2376,7 @@ export function OrderTrackingPanel({
                           className="order-delivery-notes-clear-btn"
                           disabled={savingNotes}
                           onClick={() =>
-                            void handleSaveDeliveryNotes('', '', false, '')
+                            void handleSaveDeliveryNotes('', '', false, '', false)
                           }
                         >
                           Clear
@@ -2218,6 +2425,9 @@ export function OrderTrackingPanel({
                   )}
                   {savedPhotoConfirmation && (
                     <span>Photo confirmation drop-off requested</span>
+                  )}
+                  {savedRingDoorbell && (
+                    <span>Ring doorbell upon arrival</span>
                   )}
                   {savedDeliveryNotes && <span>{savedDeliveryNotes}</span>}
                   {savedDeliveryPhoto && (

@@ -164,7 +164,8 @@ interface AuthContextValue {
     deliveryNotes: string,
     deliveryPhone?: string,
     photoConfirmationRequested?: boolean,
-    deliveryPhotoDataUrl?: string
+    deliveryPhotoDataUrl?: string,
+    ringDoorbellOnArrival?: boolean
   ) => Promise<boolean>;
   subscribeProductQuestions: (
     productId: string,
@@ -589,6 +590,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             photoConfirmationRequested:
               typeof data.photoConfirmationRequested === 'boolean'
                 ? data.photoConfirmationRequested
+                : undefined,
+            ringDoorbellOnArrival:
+              typeof data.ringDoorbellOnArrival === 'boolean'
+                ? data.ringDoorbellOnArrival
                 : undefined,
             deliveryPhotoDataUrl:
               typeof data.deliveryPhotoDataUrl === 'string' &&
@@ -1183,6 +1188,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (typeof order.photoConfirmationRequested === 'boolean') {
           docPayload.photoConfirmationRequested = order.photoConfirmationRequested;
         }
+        if (typeof order.ringDoorbellOnArrival === 'boolean') {
+          docPayload.ringDoorbellOnArrival = order.ringDoorbellOnArrival;
+        }
         if (
           typeof order.deliveryPhotoDataUrl === 'string' &&
           order.deliveryPhotoDataUrl.startsWith('data:image/') &&
@@ -1297,7 +1305,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       deliveryNotes: string,
       deliveryPhone?: string,
       photoConfirmationRequested?: boolean,
-      deliveryPhotoDataUrl?: string
+      deliveryPhotoDataUrl?: string,
+      ringDoorbellOnArrival?: boolean
     ): Promise<boolean> => {
       if (!user) return false;
       const ordersCol = collection(db, 'users', user.uid, 'orders');
@@ -1327,6 +1336,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         if (typeof photoConfirmationRequested === 'boolean') {
           updatePayload.photoConfirmationRequested = photoConfirmationRequested;
+        }
+        if (typeof ringDoorbellOnArrival === 'boolean') {
+          updatePayload.ringDoorbellOnArrival = ringDoorbellOnArrival;
         }
         if (typeof deliveryPhotoDataUrl === 'string') {
           const cleanedPhoto = deliveryPhotoDataUrl.trim();

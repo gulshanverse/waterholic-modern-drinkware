@@ -140,6 +140,7 @@ export interface OrderRecord {
   deliveryNotes?: string;
   deliveryPhone?: string;
   photoConfirmationRequested?: boolean;
+  ringDoorbellOnArrival?: boolean;
   deliveryPhotoDataUrl?: string;
 }
 
