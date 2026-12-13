@@ -10,6 +10,16 @@ export interface SavedAddress {
   isDefault: boolean;
 }
 
+export interface DefaultDeliveryInstructions {
+  notes?: string;
+  phone?: string;
+  photoConfirmationRequested?: boolean;
+  ringDoorbellOnArrival?: boolean;
+  smsStatusUpdatesEnabled?: boolean;
+  deliveryPhotoDataUrls?: string[];
+  entrancePin?: { lat: number; lng: number } | null;
+}
+
 export interface UserProfile {
   name: string;
   email: string;
@@ -29,6 +39,7 @@ export interface UserProfile {
   reminderEndHour?: number;
   streakFreezesRemaining?: number;
   streakFreezeActiveDate?: string;
+  defaultDeliveryInstructions?: DefaultDeliveryInstructions;
 }
 
 export type GlacierEliteTierId =
@@ -141,6 +152,7 @@ export interface OrderRecord {
   deliveryPhone?: string;
   photoConfirmationRequested?: boolean;
   ringDoorbellOnArrival?: boolean;
+  smsStatusUpdatesEnabled?: boolean;
   deliveryPhotoDataUrl?: string;
   deliveryPhotoDataUrls?: string[];
   entrancePin?: { lat: number; lng: number };

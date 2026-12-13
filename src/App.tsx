@@ -2444,25 +2444,77 @@ export default function App() {
 
   const handleOrderPlaced = useCallback(
     (order: OrderRecord) => {
-      setOrders((prev) => [order, ...prev]);
+      const defaults = profile.defaultDeliveryInstructions;
+      const defaultPhotos = Array.isArray(defaults?.deliveryPhotoDataUrls)
+        ? defaults.deliveryPhotoDataUrls
+            .map((u) => (typeof u === 'string' ? u.trim() : ''))
+            .filter((u) => u.startsWith('data:image/') && u.length <= 160000)
+            .slice(0, 4)
+        : [];
+      const defaultPin =
+        defaults?.entrancePin &&
+        Number.isFinite(defaults.entrancePin.lat) &&
+        Number.isFinite(defaults.entrancePin.lng)
+          ? {
+              lat: Number(defaults.entrancePin.lat.toFixed(6)),
+              lng: Number(defaults.entrancePin.lng.toFixed(6)),
+            }
+          : undefined;
+      const enrichedOrder: OrderRecord = defaults
+        ? {
+            ...order,
+            deliveryNotes:
+              order.deliveryNotes?.trim() ||
+              (defaults.notes?.trim() ? defaults.notes.trim().slice(0, 240) : undefined),
+            deliveryPhone:
+              order.deliveryPhone?.trim() ||
+              (defaults.phone?.trim() ? defaults.phone.trim().slice(0, 32) : undefined),
+            photoConfirmationRequested:
+              order.photoConfirmationRequested ??
+              (defaults.photoConfirmationRequested ? true : undefined),
+            ringDoorbellOnArrival:
+              order.ringDoorbellOnArrival ??
+              (defaults.ringDoorbellOnArrival ? true : undefined),
+            smsStatusUpdatesEnabled:
+              order.smsStatusUpdatesEnabled ??
+              (defaults.smsStatusUpdatesEnabled ? true : undefined),
+            deliveryPhotoDataUrls:
+              order.deliveryPhotoDataUrls?.length
+                ? order.deliveryPhotoDataUrls
+                : defaultPhotos.length > 0
+                  ? defaultPhotos
+                  : undefined,
+            deliveryPhotoDataUrl:
+              order.deliveryPhotoDataUrl ||
+              (defaultPhotos.length > 0 ? defaultPhotos[0] : undefined),
+            entrancePin: order.entrancePin ?? defaultPin,
+          }
+        : order;
+
+      setOrders((prev) => [enrichedOrder, ...prev]);
       if (user) {
-        void saveOrderToCloud(order).catch(() => {});
+        void saveOrderToCloud(enrichedOrder).catch(() => {});
       }
-      if (order.contact && order.contact.includes('@')) {
+      if (enrichedOrder.contact && enrichedOrder.contact.includes('@')) {
         void triggerTransactionalEmail({
           template: 'order_confirmation',
-          to: order.contact,
-          recipientName: order.customerName,
-          referenceId: order.orderNumber,
-          summary: `${order.items.length} item(s) · Delivering to ${order.address}`,
-          amountLabel: formatCurrencyPrice(order.total, profile.country),
-          detailText: order.paymentSummary
-            ? `Paid via ${order.paymentSummary}`
+          to: enrichedOrder.contact,
+          recipientName: enrichedOrder.customerName,
+          referenceId: enrichedOrder.orderNumber,
+          summary: `${enrichedOrder.items.length} item(s) · Delivering to ${enrichedOrder.address}`,
+          amountLabel: formatCurrencyPrice(enrichedOrder.total, profile.country),
+          detailText: enrichedOrder.paymentSummary
+            ? `Paid via ${enrichedOrder.paymentSummary}`
             : undefined,
         });
       }
     },
-    [user, saveOrderToCloud, profile.country]
+    [
+      user,
+      saveOrderToCloud,
+      profile.country,
+      profile.defaultDeliveryInstructions,
+    ]
   );
 
   const handleCancelOrder = useCallback(
@@ -2556,7 +2608,9 @@ export default function App() {
       deliveryPhotoDataUrl?: string,
       ringDoorbellOnArrival?: boolean,
       deliveryPhotoDataUrls?: string[],
-      entrancePin?: { lat: number; lng: number } | null
+      entrancePin?: { lat: number; lng: number } | null,
+      saveAsDefault?: boolean,
+      smsStatusUpdatesEnabled?: boolean
     ) => {
       const target = orders.find((o) => o.orderNumber === orderNumber);
       if (!target) return;
@@ -2573,6 +2627,10 @@ export default function App() {
         typeof ringDoorbellOnArrival === 'boolean'
           ? ringDoorbellOnArrival
           : Boolean(target.ringDoorbellOnArrival);
+      const safeSmsUpdates =
+        typeof smsStatusUpdatesEnabled === 'boolean'
+          ? smsStatusUpdatesEnabled
+          : Boolean(target.smsStatusUpdatesEnabled);
       const fallbackGallery = target.deliveryPhotoDataUrls?.length
         ? target.deliveryPhotoDataUrls
         : target.deliveryPhotoDataUrl
@@ -2605,6 +2663,15 @@ export default function App() {
                 lng: Number(entrancePin.lng.toFixed(6)),
               }
             : (target.entrancePin ?? null);
+      const hasAnyDeliveryDetail = Boolean(
+        safeNotes ||
+          safePhone ||
+          safePhoto ||
+          safeRingDoorbell ||
+          safeSmsUpdates ||
+          safeGallery.length > 0 ||
+          Boolean(safeEntrancePin)
+      );
       setOrders((prev) =>
         prev.map((o) =>
           o.orderNumber === orderNumber
@@ -2614,6 +2681,7 @@ export default function App() {
                 deliveryPhone: safePhone,
                 photoConfirmationRequested: safePhoto,
                 ringDoorbellOnArrival: safeRingDoorbell,
+                smsStatusUpdatesEnabled: safeSmsUpdates,
                 deliveryPhotoDataUrl: safePrimaryDoorPhoto || undefined,
                 deliveryPhotoDataUrls:
                   safeGallery.length > 0 ? safeGallery : undefined,
@@ -2622,6 +2690,22 @@ export default function App() {
             : o
         )
       );
+      if (saveAsDefault) {
+        setProfile((prev) => ({
+          ...prev,
+          defaultDeliveryInstructions: hasAnyDeliveryDetail
+            ? {
+                notes: safeNotes,
+                phone: safePhone,
+                photoConfirmationRequested: safePhoto,
+                ringDoorbellOnArrival: safeRingDoorbell,
+                smsStatusUpdatesEnabled: safeSmsUpdates,
+                deliveryPhotoDataUrls: safeGallery,
+                entrancePin: safeEntrancePin,
+              }
+            : undefined,
+        }));
+      }
       if (user) {
         await updateOrderDeliveryNotesInCloud(
           target,
@@ -2631,18 +2715,16 @@ export default function App() {
           safePrimaryDoorPhoto,
           safeRingDoorbell,
           safeGallery,
-          safeEntrancePin
+          safeEntrancePin,
+          safeSmsUpdates
         );
       }
       showToast(
-        safeNotes ||
-          safePhone ||
-          safePhoto ||
-          safeRingDoorbell ||
-          safeGallery.length > 0 ||
-          Boolean(safeEntrancePin)
-          ? `Courier delivery details updated for #${orderNumber}.`
-          : `Delivery preferences cleared for #${orderNumber}.`
+        saveAsDefault && hasAnyDeliveryDetail
+          ? `Delivery details updated for #${orderNumber} & saved as default for future orders.`
+          : hasAnyDeliveryDetail
+            ? `Courier delivery details updated for #${orderNumber}.`
+            : `Delivery preferences cleared for #${orderNumber}.`
       );
     },
     [orders, user, updateOrderDeliveryNotesInCloud, showToast]

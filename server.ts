@@ -22,6 +22,7 @@ import {
 } from './server/payments.ts';
 import { evaluateDeliveryEstimateWithCarrier } from './server/deliveryEstimator.ts';
 import { sendTransactionalEmail } from './server/email.ts';
+import { sendCourierStatusSms } from './server/sms.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -287,6 +288,18 @@ async function startServer() {
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Unable to send email.';
+      res.status(400).json({ ok: false, error: message });
+    }
+  });
+
+  // 4.84a. Real-Time Courier SMS Status Dispatch (Twilio REST API with safe dry-run fallback)
+  app.post('/api/sms/dispatch', async (req, res) => {
+    try {
+      const result = await sendCourierStatusSms(req.body);
+      res.status(result.ok ? 200 : 502).json(result);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to send SMS update.';
       res.status(400).json({ ok: false, error: message });
     }
   });

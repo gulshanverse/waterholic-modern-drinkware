@@ -140,7 +140,9 @@ interface ProfileDrawerProps {
     deliveryPhotoDataUrl?: string,
     ringDoorbellOnArrival?: boolean,
     deliveryPhotoDataUrls?: string[],
-    entrancePin?: { lat: number; lng: number } | null
+    entrancePin?: { lat: number; lng: number } | null,
+    saveAsDefault?: boolean,
+    smsStatusUpdatesEnabled?: boolean
   ) => Promise<void> | void;
   pendingReferralCode?: string | null;
   onShowToast?: (message: string) => void;
@@ -1234,6 +1236,7 @@ export function ProfileDrawer({
                     focusedOrderNumber={focusedTrackOrderNumber}
                     isVisible={open}
                     defaultPhone={profile.phone}
+                    defaultDeliveryInstructions={profile.defaultDeliveryInstructions}
                     onUpdateDeliveryNotes={onUpdateOrderDeliveryNotes}
                   />
                 </div>

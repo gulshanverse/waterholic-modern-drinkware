@@ -10,6 +10,7 @@ import {
 } from '@vis.gl/react-google-maps';
 import {
   BellRing,
+  BookmarkCheck,
   Camera,
   Check,
   CheckCircle2,
@@ -33,6 +34,7 @@ import {
   Radio,
   RotateCcw,
   Send,
+  Smartphone,
   Star,
   Timer,
   Trash2,
@@ -41,7 +43,10 @@ import {
   XCircle,
   ZoomIn,
 } from 'lucide-react';
-import type { OrderRecord } from '../types/profile';
+import type {
+  DefaultDeliveryInstructions,
+  OrderRecord,
+} from '../types/profile';
 import { getPaymentMethodLabel } from '../utils/paymentHelpers';
 import {
   buildGeodesicCurvePath,
@@ -164,6 +169,7 @@ interface OrderTrackingPanelProps {
   focusedOrderNumber?: string | null;
   isVisible?: boolean;
   defaultPhone?: string;
+  defaultDeliveryInstructions?: DefaultDeliveryInstructions;
   onUpdateDeliveryNotes?: (
     orderNumber: string,
     notes: string,
@@ -172,7 +178,9 @@ interface OrderTrackingPanelProps {
     deliveryPhotoDataUrl?: string,
     ringDoorbellOnArrival?: boolean,
     deliveryPhotoDataUrls?: string[],
-    entrancePin?: { lat: number; lng: number } | null
+    entrancePin?: { lat: number; lng: number } | null,
+    saveAsDefault?: boolean,
+    smsStatusUpdatesEnabled?: boolean
   ) => Promise<void> | void;
 }
 
@@ -503,6 +511,7 @@ interface OrderRouteLayerProps {
   deliveryPhone?: string;
   photoConfirmationRequested?: boolean;
   ringDoorbellOnArrival?: boolean;
+  smsStatusUpdatesEnabled?: boolean;
   deliveryPhotoDataUrls?: string[];
   entrancePin?: LatLngPoint | null;
   isPinningEntrance?: boolean;
@@ -527,6 +536,7 @@ function OrderRouteLayer({
   deliveryPhone,
   photoConfirmationRequested,
   ringDoorbellOnArrival,
+  smsStatusUpdatesEnabled,
   deliveryPhotoDataUrls,
   entrancePin,
   isPinningEntrance = false,
@@ -1050,6 +1060,11 @@ function OrderRouteLayer({
                 Ring doorbell upon arrival
               </span>
             )}
+            {smsStatusUpdatesEnabled && (
+              <span className="order-map-infowindow-note">
+                Real-time SMS dispatch alerts enabled
+              </span>
+            )}
             {entrancePin && (
               <span className="order-map-infowindow-note tabular-nums">
                 Exact entrance pin: {formatCoordinates(entrancePin)}
@@ -1129,6 +1144,7 @@ export function OrderTrackingPanel({
   focusedOrderNumber,
   isVisible = true,
   defaultPhone,
+  defaultDeliveryInstructions,
   onUpdateDeliveryNotes,
 }: OrderTrackingPanelProps) {
   const [selectedOrderNumber, setSelectedOrderNumber] = useState<string>(() =>
@@ -1163,11 +1179,22 @@ export function OrderTrackingPanel({
   const [photoConfirmationDraft, setPhotoConfirmationDraft] =
     useState<boolean>(false);
   const [ringDoorbellDraft, setRingDoorbellDraft] = useState<boolean>(false);
+  const [smsUpdatesDraft, setSmsUpdatesDraft] = useState<boolean>(false);
+  const [smsDispatchState, setSmsDispatchState] = useState<{
+    sending: boolean;
+    mode?: 'live_twilio' | 'dry_run';
+    to?: string;
+    messageBody?: string;
+    error?: string;
+  }>({ sending: false });
   const [deliveryPhotosDraft, setDeliveryPhotosDraft] = useState<string[]>([]);
   const [entrancePinDraft, setEntrancePinDraft] = useState<LatLngPoint | null>(
     null
   );
   const [isPinningEntrance, setIsPinningEntrance] = useState<boolean>(false);
+  const [saveAsDefaultDraft, setSaveAsDefaultDraft] = useState<boolean>(false);
+  const [notesJustSavedAsDefault, setNotesJustSavedAsDefault] =
+    useState<boolean>(false);
   const [doorPhotoUploading, setDoorPhotoUploading] = useState<boolean>(false);
   const [doorPhotoError, setDoorPhotoError] = useState<string | null>(null);
   const [isDoorPhotoDragOver, setIsDoorPhotoDragOver] = useState<boolean>(false);
@@ -1178,6 +1205,7 @@ export function OrderTrackingPanel({
     null
   );
   const doorPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const deliveryPhoneInputRef = useRef<HTMLInputElement | null>(null);
   const miniMapAnchorRef = useRef<HTMLDivElement | null>(null);
   const [savingNotes, setSavingNotes] = useState<boolean>(false);
   const [notesJustSaved, setNotesJustSaved] = useState<boolean>(false);
@@ -1254,9 +1282,13 @@ export function OrderTrackingPanel({
     setDeliveryPhoneDraft(activeOrder?.deliveryPhone ?? '');
     setPhotoConfirmationDraft(Boolean(activeOrder?.photoConfirmationRequested));
     setRingDoorbellDraft(Boolean(activeOrder?.ringDoorbellOnArrival));
+    setSmsUpdatesDraft(Boolean(activeOrder?.smsStatusUpdatesEnabled));
+    setSmsDispatchState({ sending: false });
     setDeliveryPhotosDraft(extractOrderDoorPhotos(activeOrder));
     setEntrancePinDraft(normalizeEntrancePin(activeOrder?.entrancePin));
     setIsPinningEntrance(false);
+    setSaveAsDefaultDraft(false);
+    setNotesJustSavedAsDefault(false);
     setDoorPhotoError(null);
     setActivePhotoPreviewIdx(null);
     setReadonlyPreviewIdx(null);
@@ -1267,6 +1299,7 @@ export function OrderTrackingPanel({
     activeOrder?.deliveryPhone,
     activeOrder?.photoConfirmationRequested,
     activeOrder?.ringDoorbellOnArrival,
+    activeOrder?.smsStatusUpdatesEnabled,
     activeOrder?.deliveryPhotoDataUrl,
     activeOrder?.deliveryPhotoDataUrls,
     activeOrder?.entrancePin?.lat,
@@ -1557,6 +1590,7 @@ export function OrderTrackingPanel({
   const savedDeliveryPhone = (activeOrder.deliveryPhone ?? '').trim();
   const savedPhotoConfirmation = Boolean(activeOrder.photoConfirmationRequested);
   const savedRingDoorbell = Boolean(activeOrder.ringDoorbellOnArrival);
+  const savedSmsUpdates = Boolean(activeOrder.smsStatusUpdatesEnabled);
   const savedDeliveryPhotos = extractOrderDoorPhotos(activeOrder);
   const savedEntrancePin = normalizeEntrancePin(activeOrder.entrancePin);
   const normalizedDraftNotes = deliveryNotesDraft.trim();
@@ -1571,19 +1605,156 @@ export function OrderTrackingPanel({
       savedDeliveryPhone ||
       savedPhotoConfirmation ||
       savedRingDoorbell ||
+      savedSmsUpdates ||
       savedDeliveryPhotos.length > 0 ||
       savedEntrancePin
   );
+  const hasAnyDraftDeliveryDetails = Boolean(
+    normalizedDraftNotes ||
+      normalizedDraftPhone ||
+      photoConfirmationDraft ||
+      ringDoorbellDraft ||
+      smsUpdatesDraft ||
+      normalizedDraftPhotos.length > 0 ||
+      normalizedDraftPin
+  );
+  const normalizedDefaultNotes = (defaultDeliveryInstructions?.notes ?? '').trim();
+  const normalizedDefaultPhone = (defaultDeliveryInstructions?.phone ?? '').trim();
+  const normalizedDefaultPhotoConfirm = Boolean(
+    defaultDeliveryInstructions?.photoConfirmationRequested
+  );
+  const normalizedDefaultRingDoorbell = Boolean(
+    defaultDeliveryInstructions?.ringDoorbellOnArrival
+  );
+  const normalizedDefaultSmsUpdates = Boolean(
+    defaultDeliveryInstructions?.smsStatusUpdatesEnabled
+  );
+  const normalizedDefaultPhotos = Array.isArray(
+    defaultDeliveryInstructions?.deliveryPhotoDataUrls
+  )
+    ? defaultDeliveryInstructions.deliveryPhotoDataUrls
+        .map((u) => u.trim())
+        .filter((u) => u.startsWith('data:image/'))
+        .slice(0, MAX_DOOR_PHOTOS)
+    : [];
+  const normalizedDefaultPin = normalizeEntrancePin(
+    defaultDeliveryInstructions?.entrancePin
+  );
+  const hasSavedDefaultInstructions = Boolean(
+    normalizedDefaultNotes ||
+      normalizedDefaultPhone ||
+      normalizedDefaultPhotoConfirm ||
+      normalizedDefaultRingDoorbell ||
+      normalizedDefaultSmsUpdates ||
+      normalizedDefaultPhotos.length > 0 ||
+      normalizedDefaultPin
+  );
+  const draftMatchesSavedDefault =
+    hasSavedDefaultInstructions &&
+    normalizedDraftNotes === normalizedDefaultNotes &&
+    normalizedDraftPhone === normalizedDefaultPhone &&
+    photoConfirmationDraft === normalizedDefaultPhotoConfirm &&
+    ringDoorbellDraft === normalizedDefaultRingDoorbell &&
+    smsUpdatesDraft === normalizedDefaultSmsUpdates &&
+    arePhotoArraysEqual(normalizedDraftPhotos, normalizedDefaultPhotos) &&
+    areEntrancePinsEqual(normalizedDraftPin, normalizedDefaultPin);
   const isDeliveryNotesDirty =
     normalizedDraftNotes !== savedDeliveryNotes ||
     normalizedDraftPhone !== savedDeliveryPhone ||
     photoConfirmationDraft !== savedPhotoConfirmation ||
     ringDoorbellDraft !== savedRingDoorbell ||
+    smsUpdatesDraft !== savedSmsUpdates ||
     !arePhotoArraysEqual(normalizedDraftPhotos, savedDeliveryPhotos) ||
     !areEntrancePinsEqual(normalizedDraftPin, savedEntrancePin);
+  const canSubmitDeliveryNotes =
+    isDeliveryNotesDirty ||
+    (saveAsDefaultDraft && hasAnyDraftDeliveryDetails && !draftMatchesSavedDefault);
   const canEditDeliveryNotes =
     !isCancelledOrder && activeOrder.statusStep < 4 && Boolean(onUpdateDeliveryNotes);
   const fallbackProfilePhone = (defaultPhone ?? '').trim();
+
+  const handleApplySavedDefaultInstructions = () => {
+    if (!hasSavedDefaultInstructions) return;
+    setDeliveryNotesDraft(normalizedDefaultNotes);
+    setDeliveryPhoneDraft(normalizedDefaultPhone);
+    setPhotoConfirmationDraft(normalizedDefaultPhotoConfirm);
+    setRingDoorbellDraft(normalizedDefaultRingDoorbell);
+    setSmsUpdatesDraft(normalizedDefaultSmsUpdates);
+    setDeliveryPhotosDraft(normalizedDefaultPhotos);
+    setEntrancePinDraft(normalizedDefaultPin);
+    setDoorPhotoError(null);
+  };
+
+  const handleToggleSmsUpdates = (nextEnabled: boolean) => {
+    setSmsUpdatesDraft(nextEnabled);
+    if (!nextEnabled) {
+      setSmsDispatchState({ sending: false });
+      return;
+    }
+    if (!deliveryPhoneDraft.trim()) {
+      if (fallbackProfilePhone) {
+        setDeliveryPhoneDraft(fallbackProfilePhone);
+      } else {
+        deliveryPhoneInputRef.current?.focus();
+      }
+    }
+  };
+
+  const triggerCourierSmsDispatch = async (targetPhone: string) => {
+    const cleanedPhone = targetPhone.trim();
+    if (!cleanedPhone) {
+      setSmsDispatchState({
+        sending: false,
+        error: 'Enter a phone number above to receive SMS dispatch texts.',
+      });
+      deliveryPhoneInputRef.current?.focus();
+      return;
+    }
+    setSmsDispatchState({ sending: true });
+    try {
+      const res = await fetch('/api/sms/dispatch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: cleanedPhone,
+          orderNumber: activeOrder.orderNumber,
+          courierName: courierProfile.name,
+          stageLabel: activeStage.label,
+          etaLabel:
+            effectiveStep === 4
+              ? 'Delivered'
+              : countdownMinutesLeft > 0
+                ? `${countdownMinutesLeft} min`
+                : 'arriving now',
+        }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        mode?: 'live_twilio' | 'dry_run';
+        to?: string;
+        messageBody?: string;
+        error?: string;
+      } | null;
+      if (!res.ok || !json?.ok) {
+        setSmsDispatchState({
+          sending: false,
+          error: json?.error || 'Could not queue SMS status alert.',
+        });
+        return;
+      }
+      setSmsDispatchState({
+        sending: false,
+        mode: json.mode,
+        to: json.to ?? cleanedPhone,
+        messageBody: json.messageBody,
+      });
+    } catch {
+      setSmsDispatchState({
+        sending: false,
+        error: 'Unable to reach SMS dispatch service right now.',
+      });
+    }
+  };
 
   const handleDoorPhotoFiles = async (fileList: FileList | File[] | null | undefined) => {
     const incomingFiles = fileList ? Array.from(fileList) : [];
@@ -1671,7 +1842,9 @@ export function OrderTrackingPanel({
     nextPhotoConfirmation: boolean,
     nextDoorPhotos: string[],
     nextRingDoorbell: boolean,
-    nextEntrancePin: LatLngPoint | null
+    nextEntrancePin: LatLngPoint | null,
+    nextSaveAsDefault = false,
+    nextSmsUpdates = false
   ) => {
     if (!onUpdateDeliveryNotes || savingNotes) return;
     setSavingNotes(true);
@@ -1689,12 +1862,15 @@ export function OrderTrackingPanel({
         cleanedPhotos[0] ?? '',
         nextRingDoorbell,
         cleanedPhotos,
-        cleanedPin
+        cleanedPin,
+        nextSaveAsDefault,
+        nextSmsUpdates
       );
       setDeliveryNotesDraft(nextNotes.trim().slice(0, 240));
       setDeliveryPhoneDraft(nextPhone.trim().slice(0, 32));
       setPhotoConfirmationDraft(nextPhotoConfirmation);
       setRingDoorbellDraft(nextRingDoorbell);
+      setSmsUpdatesDraft(nextSmsUpdates);
       setDeliveryPhotosDraft(cleanedPhotos);
       setEntrancePinDraft(cleanedPin);
       setIsPinningEntrance(false);
@@ -1702,12 +1878,19 @@ export function OrderTrackingPanel({
       if (cleanedPhotos.length === 0) {
         setActivePhotoPreviewIdx(null);
       }
+      if (nextSmsUpdates && nextPhone.trim()) {
+        void triggerCourierSmsDispatch(nextPhone.trim());
+      } else if (!nextSmsUpdates) {
+        setSmsDispatchState({ sending: false });
+      }
+      setNotesJustSavedAsDefault(nextSaveAsDefault);
       setNotesJustSaved(true);
       if (notesSavedTimerRef.current !== null) {
         window.clearTimeout(notesSavedTimerRef.current);
       }
       notesSavedTimerRef.current = window.setTimeout(() => {
         setNotesJustSaved(false);
+        setNotesJustSavedAsDefault(false);
         notesSavedTimerRef.current = null;
       }, 2800);
     } finally {
@@ -2130,6 +2313,7 @@ export function OrderTrackingPanel({
                         deliveryPhone={savedDeliveryPhone}
                         photoConfirmationRequested={savedPhotoConfirmation}
                         ringDoorbellOnArrival={savedRingDoorbell}
+                        smsStatusUpdatesEnabled={savedSmsUpdates}
                         deliveryPhotoDataUrls={
                           savedDeliveryPhotos.length > 0
                             ? savedDeliveryPhotos
@@ -2263,14 +2447,16 @@ export function OrderTrackingPanel({
                   className="order-delivery-notes-card"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    if (isDeliveryNotesDirty) {
+                    if (canSubmitDeliveryNotes) {
                       void handleSaveDeliveryNotes(
                         deliveryNotesDraft,
                         deliveryPhoneDraft,
                         photoConfirmationDraft,
                         deliveryPhotosDraft,
                         ringDoorbellDraft,
-                        normalizedDraftPin
+                        normalizedDraftPin,
+                        saveAsDefaultDraft,
+                        smsUpdatesDraft
                       );
                     }
                   }}
@@ -2289,7 +2475,9 @@ export function OrderTrackingPanel({
                         role="status"
                       >
                         <Check size={11} aria-hidden="true" />
-                        Sent to courier
+                        {notesJustSavedAsDefault
+                          ? 'Saved & set as default'
+                          : 'Sent to courier'}
                       </span>
                     ) : hasSavedDeliveryDetails ? (
                       <span className="order-delivery-notes-status">
@@ -2332,6 +2520,7 @@ export function OrderTrackingPanel({
                         aria-hidden="true"
                       />
                       <input
+                        ref={deliveryPhoneInputRef}
                         id={`order-delivery-phone-${activeOrder.orderNumber}`}
                         type="tel"
                         inputMode="tel"
@@ -2467,6 +2656,120 @@ export function OrderTrackingPanel({
                         <span>Alert you when the courier arrives at your door</span>
                       </span>
                     </label>
+
+                    <div
+                      className={`order-delivery-sms-card${smsUpdatesDraft ? ' is-checked' : ''}`}
+                    >
+                      <label
+                        htmlFor={`order-sms-updates-${activeOrder.orderNumber}`}
+                        className="order-delivery-sms-toggle"
+                      >
+                        <span className="order-delivery-sms-icon" aria-hidden="true">
+                          <Smartphone size={13} />
+                        </span>
+                        <span className="order-delivery-sms-copy">
+                          <span className="order-delivery-sms-title-row">
+                            <strong>SMS status updates</strong>
+                            {smsUpdatesDraft && normalizedDraftPhone && (
+                              <span className="order-delivery-sms-pill">Live SMS</span>
+                            )}
+                          </span>
+                          <span
+                            className={
+                              smsUpdatesDraft && !normalizedDraftPhone
+                                ? 'order-delivery-sms-hint-warn'
+                                : undefined
+                            }
+                          >
+                            {smsUpdatesDraft
+                              ? normalizedDraftPhone
+                                ? `Dispatch, en route & arrival texts to ${normalizedDraftPhone}`
+                                : 'Add your phone number above to receive courier dispatch texts'
+                              : 'Receive real-time courier dispatch & arrival text messages'}
+                          </span>
+                        </span>
+                        <span className="order-delivery-sms-switch-wrap">
+                          <input
+                            id={`order-sms-updates-${activeOrder.orderNumber}`}
+                            type="checkbox"
+                            role="switch"
+                            aria-checked={smsUpdatesDraft}
+                            className="order-delivery-sms-switch-input"
+                            data-testid="order-sms-updates-toggle"
+                            checked={smsUpdatesDraft}
+                            onChange={(e) => handleToggleSmsUpdates(e.target.checked)}
+                          />
+                          <span
+                            className={`order-delivery-sms-switch-track${smsUpdatesDraft ? ' is-on' : ''}`}
+                            aria-hidden="true"
+                          >
+                            <span className="order-delivery-sms-switch-thumb" />
+                          </span>
+                        </span>
+                      </label>
+
+                      {smsUpdatesDraft && (
+                        <div className="order-delivery-sms-details">
+                          <div className="order-delivery-sms-milestones-row">
+                            <div
+                              className="order-delivery-sms-milestones"
+                              aria-label="SMS alert milestones"
+                            >
+                              {[
+                                { label: 'Dispatched', step: 1 },
+                                { label: 'En route', step: 2 },
+                                { label: 'Arriving', step: 3 },
+                                { label: 'Delivered', step: 4 },
+                              ].map((m) => (
+                                <span
+                                  key={m.label}
+                                  className={`order-delivery-sms-milestone${effectiveStep >= m.step ? ' is-active' : ''}`}
+                                >
+                                  {m.label}
+                                </span>
+                              ))}
+                            </div>
+                            <button
+                              type="button"
+                              className="order-delivery-sms-test-btn"
+                              data-testid="order-sms-test-btn"
+                              disabled={smsDispatchState.sending || savingNotes}
+                              onClick={() =>
+                                void triggerCourierSmsDispatch(deliveryPhoneDraft)
+                              }
+                            >
+                              {smsDispatchState.sending
+                                ? 'Sending…'
+                                : 'Send test SMS'}
+                            </button>
+                          </div>
+
+                          {smsDispatchState.error && (
+                            <span
+                              className="order-delivery-sms-error"
+                              role="alert"
+                            >
+                              {smsDispatchState.error}
+                            </span>
+                          )}
+
+                          {smsDispatchState.messageBody && (
+                            <div
+                              className="order-delivery-sms-preview"
+                              role="status"
+                              data-testid="order-sms-preview-bubble"
+                            >
+                              <span className="order-delivery-sms-preview-meta">
+                                {smsDispatchState.mode === 'live_twilio'
+                                  ? `SMS sent to ${smsDispatchState.to}`
+                                  : `SMS alert queued for ${smsDispatchState.to}`}
+                              </span>
+                              <p>{smsDispatchState.messageBody}</p>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {/* Interactive Pin Exact Entrance on Map Control */}
@@ -2846,6 +3149,55 @@ export function OrderTrackingPanel({
                     )}
                   </div>
 
+                  {/* Save as Default Delivery Instructions for Future Orders */}
+                  <div className="order-delivery-default-block">
+                    <label
+                      htmlFor={`order-save-default-instructions-${activeOrder.orderNumber}`}
+                      className={`order-delivery-default-toggle${saveAsDefaultDraft ? ' is-checked' : ''}${draftMatchesSavedDefault ? ' is-synced' : ''}`}
+                    >
+                      <input
+                        id={`order-save-default-instructions-${activeOrder.orderNumber}`}
+                        type="checkbox"
+                        className="order-delivery-photo-checkbox"
+                        data-testid="order-save-default-instructions-checkbox"
+                        checked={saveAsDefaultDraft}
+                        onChange={(e) => setSaveAsDefaultDraft(e.target.checked)}
+                      />
+                      <span
+                        className="order-delivery-default-icon"
+                        aria-hidden="true"
+                      >
+                        <BookmarkCheck size={13} />
+                      </span>
+                      <span className="order-delivery-default-copy">
+                        <span className="order-delivery-default-title-row">
+                          <strong>Save as default delivery instructions</strong>
+                          {draftMatchesSavedDefault && (
+                            <span className="order-delivery-default-badge">
+                              Default active
+                            </span>
+                          )}
+                        </span>
+                        <span>
+                          Automatically apply these notes &amp; preferences to future orders
+                        </span>
+                      </span>
+                    </label>
+
+                    {hasSavedDefaultInstructions && !draftMatchesSavedDefault && (
+                      <button
+                        type="button"
+                        className="order-delivery-apply-default-btn"
+                        data-testid="order-apply-default-instructions-btn"
+                        disabled={savingNotes}
+                        onClick={handleApplySavedDefaultInstructions}
+                      >
+                        <BookmarkCheck size={11} aria-hidden="true" />
+                        <span>Apply saved default instructions to this order</span>
+                      </button>
+                    )}
+                  </div>
+
                   <div className="order-delivery-notes-footer">
                     <span className="order-delivery-notes-hint tabular-nums">
                       {deliveryNotesDraft.length}/240 · Live courier sync
@@ -2857,7 +3209,16 @@ export function OrderTrackingPanel({
                           className="order-delivery-notes-clear-btn"
                           disabled={savingNotes}
                           onClick={() =>
-                            void handleSaveDeliveryNotes('', '', false, [], false, null)
+                            void handleSaveDeliveryNotes(
+                              '',
+                              '',
+                              false,
+                              [],
+                              false,
+                              null,
+                              false,
+                              false
+                            )
                           }
                         >
                           Clear
@@ -2867,7 +3228,11 @@ export function OrderTrackingPanel({
                         type="submit"
                         className="order-delivery-notes-save-btn"
                         data-testid="order-delivery-notes-save"
-                        disabled={savingNotes || doorPhotoUploading || !isDeliveryNotesDirty}
+                        disabled={
+                          savingNotes ||
+                          doorPhotoUploading ||
+                          !canSubmitDeliveryNotes
+                        }
                       >
                         <Send size={12} aria-hidden="true" />
                         <span>
@@ -2918,6 +3283,9 @@ export function OrderTrackingPanel({
                   )}
                   {savedRingDoorbell && (
                     <span>Ring doorbell upon arrival</span>
+                  )}
+                  {savedSmsUpdates && (
+                    <span>Real-time SMS courier updates enabled</span>
                   )}
                   {savedEntrancePin && (
                     <span className="tabular-nums">

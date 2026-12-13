@@ -40,6 +40,7 @@ import {
 } from '../lib/firebase';
 import type { BagLineItem } from '../components/BagDrawer';
 import type {
+  DefaultDeliveryInstructions,
   HydrationLog,
   OrderLifecycleState,
   OrderRecord,
@@ -167,7 +168,8 @@ interface AuthContextValue {
     deliveryPhotoDataUrl?: string,
     ringDoorbellOnArrival?: boolean,
     deliveryPhotoDataUrls?: string[],
-    entrancePin?: { lat: number; lng: number } | null
+    entrancePin?: { lat: number; lng: number } | null,
+    smsStatusUpdatesEnabled?: boolean
   ) => Promise<boolean>;
   subscribeProductQuestions: (
     productId: string,
@@ -327,6 +329,64 @@ function parseSavedAddresses(raw: unknown): SavedAddress[] {
       isDefault: Boolean(item.isDefault),
     }))
     .filter((a) => Boolean(a.street || a.cityStateZip));
+}
+
+function sanitizeDefaultDeliveryInstructions(
+  raw: unknown
+): DefaultDeliveryInstructions | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const notes =
+    typeof obj.notes === 'string' ? obj.notes.trim().slice(0, 240) : '';
+  const phone =
+    typeof obj.phone === 'string' ? obj.phone.trim().slice(0, 32) : '';
+  const photoConfirmationRequested = Boolean(obj.photoConfirmationRequested);
+  const ringDoorbellOnArrival = Boolean(obj.ringDoorbellOnArrival);
+  const smsStatusUpdatesEnabled = Boolean(obj.smsStatusUpdatesEnabled);
+  const deliveryPhotoDataUrls = Array.isArray(obj.deliveryPhotoDataUrls)
+    ? obj.deliveryPhotoDataUrls
+        .map((u) => (typeof u === 'string' ? u.trim() : ''))
+        .filter((u) => u.startsWith('data:image/') && u.length <= 160000)
+        .slice(0, 4)
+    : [];
+  let entrancePin: { lat: number; lng: number } | null = null;
+  if (obj.entrancePin && typeof obj.entrancePin === 'object') {
+    const p = obj.entrancePin as { lat?: unknown; lng?: unknown };
+    if (
+      typeof p.lat === 'number' &&
+      typeof p.lng === 'number' &&
+      Number.isFinite(p.lat) &&
+      Number.isFinite(p.lng) &&
+      p.lat >= -90 &&
+      p.lat <= 90 &&
+      p.lng >= -180 &&
+      p.lng <= 180
+    ) {
+      entrancePin = {
+        lat: Number(p.lat.toFixed(6)),
+        lng: Number(p.lng.toFixed(6)),
+      };
+    }
+  }
+  const hasAny = Boolean(
+    notes ||
+      phone ||
+      photoConfirmationRequested ||
+      ringDoorbellOnArrival ||
+      smsStatusUpdatesEnabled ||
+      deliveryPhotoDataUrls.length > 0 ||
+      entrancePin
+  );
+  if (!hasAny) return undefined;
+  return {
+    notes,
+    phone,
+    photoConfirmationRequested,
+    ringDoorbellOnArrival,
+    smsStatusUpdatesEnabled,
+    deliveryPhotoDataUrls,
+    entrancePin,
+  };
 }
 
 async function compressDataUrl(dataUrl: string, maxChars = 360000): Promise<string | undefined> {
@@ -596,6 +656,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             ringDoorbellOnArrival:
               typeof data.ringDoorbellOnArrival === 'boolean'
                 ? data.ringDoorbellOnArrival
+                : undefined,
+            smsStatusUpdatesEnabled:
+              typeof data.smsStatusUpdatesEnabled === 'boolean'
+                ? data.smsStatusUpdatesEnabled
                 : undefined,
             deliveryPhotoDataUrl:
               typeof data.deliveryPhotoDataUrl === 'string' &&
@@ -981,6 +1045,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 typeof d.streakFreezeActiveDate === 'string'
                   ? d.streakFreezeActiveDate
                   : '',
+              defaultDeliveryInstructions: sanitizeDefaultDeliveryInstructions(
+                d.defaultDeliveryInstructions
+              ),
             },
             savedIds: Array.isArray(d.savedIds) ? d.savedIds.map(String) : [],
             savedForLater: parseSavedForLater(d.savedForLater),
@@ -1037,6 +1104,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const safePincode = (payload.profile.savedPincode ?? '')
           .trim()
           .slice(0, 16);
+        const safeDefaultInstructions = sanitizeDefaultDeliveryInstructions(
+          payload.profile.defaultDeliveryInstructions
+        );
         const updatePayload: Record<string, unknown> = {
           name: payload.profile.name.slice(0, 120) || 'Waterholic Member',
           email: payload.profile.email.slice(0, 180),
@@ -1052,6 +1122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           studentDiscountActive: Boolean(payload.studentDiscountActive),
           studentEmail: payload.studentEmail.slice(0, 180),
           savedPincode: safePincode,
+          defaultDeliveryInstructions: safeDefaultInstructions ?? null,
           updatedAt: serverTimestamp(),
         };
         if (payload.savedForLater) {
@@ -1216,6 +1287,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (typeof order.ringDoorbellOnArrival === 'boolean') {
           docPayload.ringDoorbellOnArrival = order.ringDoorbellOnArrival;
         }
+        if (typeof order.smsStatusUpdatesEnabled === 'boolean') {
+          docPayload.smsStatusUpdatesEnabled = order.smsStatusUpdatesEnabled;
+        }
         if (
           typeof order.deliveryPhotoDataUrl === 'string' &&
           order.deliveryPhotoDataUrl.startsWith('data:image/') &&
@@ -1359,7 +1433,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       deliveryPhotoDataUrl?: string,
       ringDoorbellOnArrival?: boolean,
       deliveryPhotoDataUrls?: string[],
-      entrancePin?: { lat: number; lng: number } | null
+      entrancePin?: { lat: number; lng: number } | null,
+      smsStatusUpdatesEnabled?: boolean
     ): Promise<boolean> => {
       if (!user) return false;
       const ordersCol = collection(db, 'users', user.uid, 'orders');
@@ -1392,6 +1467,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         if (typeof ringDoorbellOnArrival === 'boolean') {
           updatePayload.ringDoorbellOnArrival = ringDoorbellOnArrival;
+        }
+        if (typeof smsStatusUpdatesEnabled === 'boolean') {
+          updatePayload.smsStatusUpdatesEnabled = smsStatusUpdatesEnabled;
         }
         if (Array.isArray(deliveryPhotoDataUrls)) {
           const safeGallery = deliveryPhotoDataUrls
