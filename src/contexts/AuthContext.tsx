@@ -165,7 +165,9 @@ interface AuthContextValue {
     deliveryPhone?: string,
     photoConfirmationRequested?: boolean,
     deliveryPhotoDataUrl?: string,
-    ringDoorbellOnArrival?: boolean
+    ringDoorbellOnArrival?: boolean,
+    deliveryPhotoDataUrls?: string[],
+    entrancePin?: { lat: number; lng: number } | null
   ) => Promise<boolean>;
   subscribeProductQuestions: (
     productId: string,
@@ -599,6 +601,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               typeof data.deliveryPhotoDataUrl === 'string' &&
               data.deliveryPhotoDataUrl.startsWith('data:image/')
                 ? data.deliveryPhotoDataUrl
+                : undefined,
+            deliveryPhotoDataUrls: Array.isArray(data.deliveryPhotoDataUrls)
+              ? data.deliveryPhotoDataUrls
+                  .filter(
+                    (u: unknown): u is string =>
+                      typeof u === 'string' && u.startsWith('data:image/')
+                  )
+                  .slice(0, 4)
+              : typeof data.deliveryPhotoDataUrl === 'string' &&
+                  data.deliveryPhotoDataUrl.startsWith('data:image/')
+                ? [data.deliveryPhotoDataUrl]
+                : undefined,
+            entrancePin:
+              data.entrancePin &&
+              typeof data.entrancePin === 'object' &&
+              typeof (data.entrancePin as { lat?: unknown }).lat === 'number' &&
+              typeof (data.entrancePin as { lng?: unknown }).lng === 'number' &&
+              Number.isFinite((data.entrancePin as { lat: number }).lat) &&
+              Number.isFinite((data.entrancePin as { lng: number }).lng)
+                ? {
+                    lat: (data.entrancePin as { lat: number }).lat,
+                    lng: (data.entrancePin as { lng: number }).lng,
+                  }
                 : undefined,
           };
         });
@@ -1198,6 +1223,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ) {
           docPayload.deliveryPhotoDataUrl = order.deliveryPhotoDataUrl;
         }
+        if (Array.isArray(order.deliveryPhotoDataUrls)) {
+          const safeGallery = order.deliveryPhotoDataUrls
+            .filter(
+              (u): u is string =>
+                typeof u === 'string' &&
+                u.startsWith('data:image/') &&
+                u.length <= 160000
+            )
+            .slice(0, 4);
+          if (safeGallery.length > 0) {
+            docPayload.deliveryPhotoDataUrls = safeGallery;
+            if (!docPayload.deliveryPhotoDataUrl) {
+              docPayload.deliveryPhotoDataUrl = safeGallery[0];
+            }
+          }
+        }
+        if (
+          order.entrancePin &&
+          Number.isFinite(order.entrancePin.lat) &&
+          Number.isFinite(order.entrancePin.lng)
+        ) {
+          docPayload.entrancePin = {
+            lat: Number(order.entrancePin.lat.toFixed(6)),
+            lng: Number(order.entrancePin.lng.toFixed(6)),
+          };
+        }
         await setDoc(doc(db, 'users', user.uid, 'orders', safeId), docPayload);
         // Feed multi-item checkout baskets into Frequently Bought Together co-purchase patterns
         const uniqueOrderProductIds = Array.from(
@@ -1306,7 +1357,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       deliveryPhone?: string,
       photoConfirmationRequested?: boolean,
       deliveryPhotoDataUrl?: string,
-      ringDoorbellOnArrival?: boolean
+      ringDoorbellOnArrival?: boolean,
+      deliveryPhotoDataUrls?: string[],
+      entrancePin?: { lat: number; lng: number } | null
     ): Promise<boolean> => {
       if (!user) return false;
       const ordersCol = collection(db, 'users', user.uid, 'orders');
@@ -1340,7 +1393,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (typeof ringDoorbellOnArrival === 'boolean') {
           updatePayload.ringDoorbellOnArrival = ringDoorbellOnArrival;
         }
-        if (typeof deliveryPhotoDataUrl === 'string') {
+        if (Array.isArray(deliveryPhotoDataUrls)) {
+          const safeGallery = deliveryPhotoDataUrls
+            .map((u) => (typeof u === 'string' ? u.trim() : ''))
+            .filter(
+              (u) => u.startsWith('data:image/') && u.length <= 160000
+            )
+            .slice(0, 4);
+          updatePayload.deliveryPhotoDataUrls = safeGallery;
+          updatePayload.deliveryPhotoDataUrl = safeGallery[0] ?? '';
+        } else if (typeof deliveryPhotoDataUrl === 'string') {
           const cleanedPhoto = deliveryPhotoDataUrl.trim();
           if (
             cleanedPhoto === '' ||
@@ -1349,6 +1411,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ) {
             updatePayload.deliveryPhotoDataUrl = cleanedPhoto;
           }
+        }
+        if (entrancePin === null) {
+          updatePayload.entrancePin = null;
+        } else if (
+          entrancePin &&
+          Number.isFinite(entrancePin.lat) &&
+          Number.isFinite(entrancePin.lng)
+        ) {
+          updatePayload.entrancePin = {
+            lat: Number(entrancePin.lat.toFixed(6)),
+            lng: Number(entrancePin.lng.toFixed(6)),
+          };
         }
         await updateDoc(ref, updatePayload);
         return true;

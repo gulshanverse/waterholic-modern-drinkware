@@ -36,6 +36,10 @@ interface DropoffRouteMiniMapProps {
   liveTelemetry: MiniMapTelemetry | null;
   isLivePaused: boolean;
   courierName: string;
+  pinnedDropoff?: LatLngPoint | null;
+  onPinnedDropoffChange?: (pin: LatLngPoint | null) => void;
+  isPinningMode?: boolean;
+  onExitPinningMode?: () => void;
   onInsertCoordinates?: (coordsNote: string) => void;
 }
 
@@ -71,25 +75,50 @@ export function DropoffRouteMiniMap({
   liveTelemetry,
   isLivePaused,
   courierName,
+  pinnedDropoff: controlledPinnedDropoff,
+  onPinnedDropoffChange,
+  isPinningMode = false,
+  onExitPinningMode,
   onInsertCoordinates,
 }: DropoffRouteMiniMapProps) {
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [focusTarget, setFocusTarget] = useState<'route' | 'courier' | 'dropoff'>(
     'route'
   );
-  const [pinnedDropoff, setPinnedDropoff] = useState<LatLngPoint | null>(null);
+  const [internalPinnedDropoff, setInternalPinnedDropoff] =
+    useState<LatLngPoint | null>(null);
   const [copiedCoords, setCopiedCoords] = useState<boolean>(false);
   const [fallbackTick, setFallbackTick] = useState<number>(0);
   const copyTimerRef = useRef<number | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
 
+  const isControlledPin = onPinnedDropoffChange !== undefined;
+  const pinnedDropoff = isControlledPin
+    ? (controlledPinnedDropoff ?? null)
+    : internalPinnedDropoff;
+
+  const updatePinnedDropoff = (next: LatLngPoint | null) => {
+    if (isControlledPin) {
+      onPinnedDropoffChange?.(next);
+    } else {
+      setInternalPinnedDropoff(next);
+    }
+  };
+
   // Reset custom drop-off pin and zoom when switching orders
   useEffect(() => {
-    setPinnedDropoff(null);
+    setInternalPinnedDropoff(null);
     setZoomLevel(1);
     setFocusTarget('route');
     setCopiedCoords(false);
   }, [orderNumber]);
+
+  // Automatically zoom & focus on the drop-off area when Entrance Pinning Mode activates
+  useEffect(() => {
+    if (!isPinningMode) return;
+    setFocusTarget('dropoff');
+    setZoomLevel((z) => Math.max(1.8, z));
+  }, [isPinningMode]);
 
   useEffect(() => {
     return () => {
@@ -236,7 +265,11 @@ export function DropoffRouteMiniMap({
     const svgX = ((e.clientX - rect.left) / rect.width) * VIEW_W;
     const svgY = ((e.clientY - rect.top) / rect.height) * VIEW_H;
     const picked = projection.unproject(svgX, svgY);
-    setPinnedDropoff(picked);
+    updatePinnedDropoff({
+      lat: Number(picked.lat.toFixed(6)),
+      lng: Number(picked.lng.toFixed(6)),
+    });
+    onExitPinningMode?.();
   };
 
   const handleCopyCoords = async () => {
@@ -277,7 +310,7 @@ export function DropoffRouteMiniMap({
 
   return (
     <div
-      className={`order-dropoff-minimap-card${isRouteLive ? ' is-live' : ''}${statusStep === 4 ? ' is-arrived' : ''}`}
+      className={`order-dropoff-minimap-card${isRouteLive ? ' is-live' : ''}${statusStep === 4 ? ' is-arrived' : ''}${isPinningMode ? ' is-pinning-mode' : ''}`}
       aria-label="Interactive courier route mini-map and estimated drop-off coordinates"
       data-testid="order-dropoff-minimap"
     >
@@ -294,7 +327,9 @@ export function DropoffRouteMiniMap({
         </span>
       </div>
 
-      <div className="order-minimap-viewport">
+      <div
+        className={`order-minimap-viewport${isPinningMode ? ' is-pinning-mode' : ''}`}
+      >
         <svg
           ref={svgRef}
           viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
@@ -497,11 +532,15 @@ export function DropoffRouteMiniMap({
         </div>
 
         <span
-          className={`order-minimap-tip-badge${pinnedDropoff ? ' is-pinned' : ''}`}
+          className={`order-minimap-tip-badge${isPinningMode ? ' is-pinning' : pinnedDropoff ? ' is-pinned' : ''}`}
         >
           <span className="order-minimap-tip-dot" aria-hidden="true" />
           <span>
-            {pinnedDropoff ? 'Custom pin set' : 'Click map to pin drop-off'}
+            {isPinningMode
+              ? 'Tap anywhere to pin exact entrance'
+              : pinnedDropoff
+                ? 'Exact entrance pin set'
+                : 'Click map to pin drop-off'}
           </span>
         </span>
       </div>
@@ -511,13 +550,13 @@ export function DropoffRouteMiniMap({
         <div className="order-minimap-coords-row">
           <span className="order-minimap-coords-label">
             <MapPin size={11} aria-hidden="true" />
-            {pinnedDropoff ? 'Pinned Drop-Off' : 'Est. Drop-Off'}
+            {pinnedDropoff ? 'Exact Entrance Pin' : 'Est. Drop-Off'}
           </span>
           {pinnedDropoff && (
             <button
               type="button"
               className="order-minimap-reset-link"
-              onClick={() => setPinnedDropoff(null)}
+              onClick={() => updatePinnedDropoff(null)}
               title="Reset to address coordinates"
             >
               <RotateCcw size={10} aria-hidden="true" />

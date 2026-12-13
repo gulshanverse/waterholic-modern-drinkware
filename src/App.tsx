@@ -2554,7 +2554,9 @@ export default function App() {
       phone?: string,
       photoConfirmationRequested?: boolean,
       deliveryPhotoDataUrl?: string,
-      ringDoorbellOnArrival?: boolean
+      ringDoorbellOnArrival?: boolean,
+      deliveryPhotoDataUrls?: string[],
+      entrancePin?: { lat: number; lng: number } | null
     ) => {
       const target = orders.find((o) => o.orderNumber === orderNumber);
       if (!target) return;
@@ -2571,15 +2573,38 @@ export default function App() {
         typeof ringDoorbellOnArrival === 'boolean'
           ? ringDoorbellOnArrival
           : Boolean(target.ringDoorbellOnArrival);
-      const rawDoorPhoto =
-        typeof deliveryPhotoDataUrl === 'string'
-          ? deliveryPhotoDataUrl.trim()
-          : (target.deliveryPhotoDataUrl ?? '');
-      const safeDoorPhoto =
-        rawDoorPhoto === '' ||
-        (rawDoorPhoto.startsWith('data:image/') && rawDoorPhoto.length <= 240000)
-          ? rawDoorPhoto
-          : (target.deliveryPhotoDataUrl ?? '');
+      const fallbackGallery = target.deliveryPhotoDataUrls?.length
+        ? target.deliveryPhotoDataUrls
+        : target.deliveryPhotoDataUrl
+          ? [target.deliveryPhotoDataUrl]
+          : [];
+      const safeGallery = Array.isArray(deliveryPhotoDataUrls)
+        ? deliveryPhotoDataUrls
+            .map((u) => (typeof u === 'string' ? u.trim() : ''))
+            .filter((u) => u.startsWith('data:image/') && u.length <= 160000)
+            .slice(0, 4)
+        : typeof deliveryPhotoDataUrl === 'string'
+          ? (() => {
+              const trimmed = deliveryPhotoDataUrl.trim();
+              if (!trimmed) return [];
+              if (trimmed.startsWith('data:image/') && trimmed.length <= 240000) {
+                return [trimmed];
+              }
+              return fallbackGallery;
+            })()
+          : fallbackGallery;
+      const safePrimaryDoorPhoto = safeGallery[0] ?? '';
+      const safeEntrancePin =
+        entrancePin === null
+          ? null
+          : entrancePin &&
+              Number.isFinite(entrancePin.lat) &&
+              Number.isFinite(entrancePin.lng)
+            ? {
+                lat: Number(entrancePin.lat.toFixed(6)),
+                lng: Number(entrancePin.lng.toFixed(6)),
+              }
+            : (target.entrancePin ?? null);
       setOrders((prev) =>
         prev.map((o) =>
           o.orderNumber === orderNumber
@@ -2589,7 +2614,10 @@ export default function App() {
                 deliveryPhone: safePhone,
                 photoConfirmationRequested: safePhoto,
                 ringDoorbellOnArrival: safeRingDoorbell,
-                deliveryPhotoDataUrl: safeDoorPhoto || undefined,
+                deliveryPhotoDataUrl: safePrimaryDoorPhoto || undefined,
+                deliveryPhotoDataUrls:
+                  safeGallery.length > 0 ? safeGallery : undefined,
+                entrancePin: safeEntrancePin ?? undefined,
               }
             : o
         )
@@ -2600,12 +2628,19 @@ export default function App() {
           safeNotes,
           safePhone,
           safePhoto,
-          safeDoorPhoto,
-          safeRingDoorbell
+          safePrimaryDoorPhoto,
+          safeRingDoorbell,
+          safeGallery,
+          safeEntrancePin
         );
       }
       showToast(
-        safeNotes || safePhone || safePhoto || safeRingDoorbell || safeDoorPhoto
+        safeNotes ||
+          safePhone ||
+          safePhoto ||
+          safeRingDoorbell ||
+          safeGallery.length > 0 ||
+          Boolean(safeEntrancePin)
           ? `Courier delivery details updated for #${orderNumber}.`
           : `Delivery preferences cleared for #${orderNumber}.`
       );

@@ -19322,6 +19322,300 @@ h4 {
   line-height: 1.3;
 }
 
+/* Interactive Pin Exact Entrance on Map (.order-tracking-section) */
+.order-tracking-section .order-delivery-entrance-pin-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.order-tracking-section .order-delivery-entrance-pin-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  background: var(--bg-surface, var(--bg));
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.order-tracking-section .order-delivery-entrance-pin-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: rgba(2, 132, 199, 0.07);
+}
+
+[data-theme='dark'] .order-tracking-section .order-delivery-entrance-pin-btn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.11);
+}
+
+.order-tracking-section .order-delivery-entrance-pin-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.order-tracking-section .order-delivery-entrance-pin-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(5, 150, 105, 0.36);
+  background: rgba(5, 150, 105, 0.07);
+  transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+[data-theme='dark'] .order-tracking-section .order-delivery-entrance-pin-card.is-pinned {
+  border-color: rgba(52, 211, 153, 0.36);
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.order-tracking-section .order-delivery-entrance-pin-card.is-pinning {
+  border-color: #059669;
+  background: rgba(5, 150, 105, 0.1);
+  box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.18);
+  animation: orderEntrancePinPulse 1.8s ease-in-out infinite;
+}
+
+[data-theme='dark'] .order-tracking-section .order-delivery-entrance-pin-card.is-pinning {
+  border-color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.2);
+}
+
+@keyframes orderEntrancePinPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.16);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(5, 150, 105, 0.28);
+  }
+}
+
+.order-tracking-section .order-delivery-entrance-pin-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.order-tracking-section .order-delivery-entrance-pin-icon.is-pinned,
+.order-tracking-section .order-delivery-entrance-pin-icon.is-pinning {
+  background: rgba(5, 150, 105, 0.16);
+  color: #059669;
+}
+
+[data-theme='dark'] .order-tracking-section .order-delivery-entrance-pin-icon.is-pinned,
+[data-theme='dark'] .order-tracking-section .order-delivery-entrance-pin-icon.is-pinning {
+  background: rgba(52, 211, 153, 0.18);
+  color: #34d399;
+}
+
+.order-tracking-section .order-delivery-entrance-pin-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.order-tracking-section .order-delivery-entrance-pin-copy strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.order-tracking-section .order-delivery-entrance-pin-copy span {
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+
+.order-tracking-section .order-delivery-entrance-pin-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.order-tracking-section .order-delivery-entrance-coords {
+  font-family: var(--font-mono, monospace);
+  font-size: 10.5px;
+  color: #047857;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-theme='dark'] .order-tracking-section .order-delivery-entrance-coords {
+  color: #6ee7b7;
+}
+
+.order-tracking-section .order-delivery-entrance-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(2, 132, 199, 0.28);
+  background: rgba(2, 132, 199, 0.1);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+[data-theme='dark'] .order-tracking-section .order-delivery-entrance-pill {
+  border-color: rgba(56, 189, 248, 0.34);
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.order-tracking-section .order-delivery-entrance-pin-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.order-tracking-section .order-delivery-entrance-remove-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid rgba(220, 38, 38, 0.26);
+  background: var(--bg-surface, var(--bg));
+  color: #dc2626;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.order-tracking-section .order-delivery-entrance-remove-btn:hover:not(:disabled) {
+  border-color: rgba(220, 38, 38, 0.48);
+  background: rgba(220, 38, 38, 0.08);
+}
+
+[data-theme='dark'] .order-tracking-section .order-delivery-entrance-remove-btn {
+  border-color: rgba(248, 113, 113, 0.3);
+  color: #f87171;
+}
+
+.order-tracking-section .order-delivery-entrance-cancel-btn {
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(5, 150, 105, 0.35);
+  background: var(--bg-surface, var(--bg));
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.16s ease, color 0.16s ease;
+}
+
+.order-tracking-section .order-delivery-entrance-cancel-btn:hover {
+  border-color: #059669;
+  color: #059669;
+}
+
+[data-theme='dark'] .order-tracking-section .order-delivery-entrance-cancel-btn:hover {
+  border-color: #34d399;
+  color: #34d399;
+}
+
+.order-tracking-section .order-minimap-anchor {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.order-tracking-section .order-minimap-anchor > .order-dropoff-minimap-card {
+  flex: 1 1 auto;
+}
+
+.order-tracking-section .order-dropoff-minimap-card.is-pinning-mode {
+  border-color: #059669;
+  box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.24);
+}
+
+[data-theme='dark'] .order-tracking-section .order-dropoff-minimap-card.is-pinning-mode {
+  border-color: #34d399;
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.25);
+}
+
+.order-tracking-section .order-minimap-viewport.is-pinning-mode {
+  border-color: #059669;
+}
+
+.order-tracking-section .order-minimap-tip-badge.is-pinning {
+  background: rgba(5, 150, 105, 0.94);
+  color: #ffffff;
+}
+
+.order-tracking-section .order-tracking-map-shell.is-pinning-entrance {
+  border-color: #059669;
+  box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.28);
+  cursor: crosshair;
+}
+
+.order-tracking-section .order-map-pinning-banner {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(5, 150, 105, 0.94);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.24);
+  backdrop-filter: blur(6px);
+}
+
+.order-tracking-section .order-map-pinning-cancel {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.order-tracking-section .order-map-pinning-cancel:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .order-tracking-section .order-delivery-entrance-pin-card.is-pinning {
+    animation: none;
+  }
+}
+
 /* Front Door / Gate Reference Photo Thumbnail Upload & Preview (.order-tracking-section) */
 .order-delivery-door-photo-block {
   display: flex;
@@ -19619,6 +19913,320 @@ h4 {
   object-fit: cover;
   border: 1px solid var(--border);
   flex-shrink: 0;
+}
+
+/* Interactive Multi-Photo Door/Gate Thumbnail Gallery (.order-tracking-section) */
+.order-tracking-section .order-delivery-gallery-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(2, 132, 199, 0.34);
+  background: rgba(2, 132, 199, 0.055);
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+[data-theme='dark'] .order-tracking-section .order-delivery-gallery-card {
+  border-color: rgba(56, 189, 248, 0.34);
+  background: rgba(56, 189, 248, 0.085);
+}
+
+.order-tracking-section .order-delivery-door-photo-block.is-drag-over .order-delivery-gallery-card {
+  border-color: var(--accent);
+  background: rgba(2, 132, 199, 0.11);
+}
+
+.order-tracking-section .order-delivery-gallery-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.order-tracking-section .order-delivery-gallery-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.order-tracking-section .order-delivery-gallery-title strong {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.order-tracking-section .order-delivery-gallery-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.order-tracking-section .order-delivery-gallery-pending {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+[data-theme='dark'] .order-tracking-section .order-delivery-gallery-pending {
+  color: #fbbf24;
+}
+
+.order-tracking-section .order-delivery-gallery-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.order-tracking-section .order-delivery-gallery-clear-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.order-tracking-section .order-delivery-gallery-clear-link:hover:not(:disabled) {
+  color: #dc2626;
+}
+
+[data-theme='dark'] .order-tracking-section .order-delivery-gallery-clear-link:hover:not(:disabled) {
+  color: #f87171;
+}
+
+.order-tracking-section .order-delivery-gallery-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.order-tracking-section .order-delivery-gallery-item {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 8px;
+}
+
+.order-tracking-section .order-delivery-gallery-thumb-btn {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1.5px solid var(--border);
+  background: var(--bg-surface, var(--bg));
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.order-tracking-section .order-delivery-gallery-thumb-btn:hover {
+  border-color: var(--accent);
+}
+
+.order-tracking-section .order-delivery-gallery-item.is-selected .order-delivery-gallery-thumb-btn {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.order-tracking-section .order-delivery-gallery-index {
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.76);
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+
+.order-tracking-section .order-delivery-gallery-item-remove {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1.5px solid var(--bg-surface, #ffffff);
+  background: #0f172a;
+  color: #ffffff;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+
+.order-tracking-section .order-delivery-gallery-item-remove:hover:not(:disabled) {
+  background: #dc2626;
+  transform: scale(1.08);
+}
+
+.order-tracking-section .order-delivery-gallery-add-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  aspect-ratio: 1 / 1;
+  border-radius: 8px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 48%, var(--border));
+  background: var(--bg-surface, var(--bg));
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.order-tracking-section .order-delivery-gallery-add-tile:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: rgba(2, 132, 199, 0.08);
+}
+
+.order-tracking-section .order-delivery-gallery-viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  animation: orderHeadlineFadeSlide 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.order-tracking-section .order-delivery-gallery-viewer-stage {
+  position: relative;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg-surface, var(--bg));
+}
+
+.order-tracking-section .order-delivery-gallery-viewer-stage img {
+  display: block;
+  width: 100%;
+  max-height: 176px;
+  object-fit: cover;
+}
+
+.order-tracking-section .order-delivery-gallery-nav-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.order-tracking-section .order-delivery-gallery-nav-btn:hover {
+  background: rgba(2, 132, 199, 0.92);
+}
+
+.order-tracking-section .order-delivery-gallery-nav-btn.is-prev {
+  left: 6px;
+}
+
+.order-tracking-section .order-delivery-gallery-nav-btn.is-next {
+  right: 6px;
+}
+
+.order-tracking-section .order-delivery-gallery-viewer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
+.order-tracking-section .order-delivery-gallery-viewer-remove {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(220, 38, 38, 0.3);
+  background: rgba(220, 38, 38, 0.06);
+  color: #dc2626;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+[data-theme='dark'] .order-tracking-section .order-delivery-gallery-viewer-remove {
+  color: #f87171;
+}
+
+.order-tracking-section .order-delivery-gallery-viewer-remove:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.14);
+}
+
+.order-map-infowindow-thumbs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.order-delivery-readonly-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.order-delivery-readonly-thumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.order-delivery-readonly-thumb-btn {
+  padding: 0;
+  width: 42px;
+  height: 42px;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1.5px solid var(--border);
+  background: var(--bg-surface, var(--bg));
+  cursor: pointer;
+}
+
+.order-delivery-readonly-thumb-btn.is-selected {
+  border-color: var(--accent);
+}
+
+.order-delivery-readonly-thumb-btn img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .order-delivery-notes-footer {

@@ -123,6 +123,20 @@ service cloud.firestore {
         && req.status in ['requested', 'pickup_scheduled', 'completed'];
     }
 
+    function isValidDeliveryPhotoUrl(url) {
+      return url is string
+        && url.size() <= 160000
+        && url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$');
+    }
+
+    function isValidEntrancePin(pin) {
+      return pin is map
+        && pin.keys().hasAll(['lat', 'lng'])
+        && pin.keys().hasOnly(['lat', 'lng'])
+        && pin.lat is number && pin.lat >= -90 && pin.lat <= 90
+        && pin.lng is number && pin.lng >= -180 && pin.lng <= 180;
+    }
+
     function isValidOrder(data, userId) {
       return data.keys().hasAll([
           'ownerId', 'orderNumber', 'date', 'customerName', 'contact', 'address',
@@ -135,7 +149,7 @@ service cloud.firestore {
           'items', 'subtotal', 'discountAmount', 'discountLabel',
           'giftWrapTotal', 'shippingCost', 'total', 'statusStep',
           'orderState', 'cancellationReason', 'cancelledAt', 'returnRequest',
-          'deliveryNotes', 'deliveryPhone', 'photoConfirmationRequested', 'ringDoorbellOnArrival', 'deliveryPhotoDataUrl', 'createdAt', 'updatedAt'
+          'deliveryNotes', 'deliveryPhone', 'photoConfirmationRequested', 'ringDoorbellOnArrival', 'deliveryPhotoDataUrl', 'deliveryPhotoDataUrls', 'entrancePin', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
         && data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 40
@@ -171,6 +185,15 @@ service cloud.firestore {
             || data.deliveryPhotoDataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
           )
         ))
+        && (!('deliveryPhotoDataUrls' in data) || (
+          data.deliveryPhotoDataUrls is list
+          && data.deliveryPhotoDataUrls.size() <= 4
+          && (data.deliveryPhotoDataUrls.size() < 1 || isValidDeliveryPhotoUrl(data.deliveryPhotoDataUrls[0]))
+          && (data.deliveryPhotoDataUrls.size() < 2 || isValidDeliveryPhotoUrl(data.deliveryPhotoDataUrls[1]))
+          && (data.deliveryPhotoDataUrls.size() < 3 || isValidDeliveryPhotoUrl(data.deliveryPhotoDataUrls[2]))
+          && (data.deliveryPhotoDataUrls.size() < 4 || isValidDeliveryPhotoUrl(data.deliveryPhotoDataUrls[3]))
+        ))
+        && (!('entrancePin' in data) || data.entrancePin == null || isValidEntrancePin(data.entrancePin))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -1192,7 +1215,7 @@ service cloud.firestore {
                 (
                   existing().statusStep != 4
                   && (!('orderState' in existing()) || existing().orderState == 'active')
-                  && incoming().diff(existing()).affectedKeys().hasOnly(['address', 'deliveryNotes', 'deliveryPhone', 'photoConfirmationRequested', 'ringDoorbellOnArrival', 'deliveryPhotoDataUrl', 'updatedAt'])
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['address', 'deliveryNotes', 'deliveryPhone', 'photoConfirmationRequested', 'ringDoorbellOnArrival', 'deliveryPhotoDataUrl', 'deliveryPhotoDataUrls', 'entrancePin', 'updatedAt'])
                 ) ||
                 // Action 2: Self-service order cancellation prior to delivery
                 (

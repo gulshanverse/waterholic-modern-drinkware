@@ -142,6 +142,8 @@ export interface OrderRecord {
   photoConfirmationRequested?: boolean;
   ringDoorbellOnArrival?: boolean;
   deliveryPhotoDataUrl?: string;
+  deliveryPhotoDataUrls?: string[];
+  entrancePin?: { lat: number; lng: number };
 }
 
 export interface ProductReview {
