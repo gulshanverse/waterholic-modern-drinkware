@@ -1140,6 +1140,10 @@ export function BagDrawer({
           </div>
         )}
 
+        <div
+          className={`drawer-scroll-shell${step === 'bag' ? ' is-unified-scroll' : ''}`}
+          data-lenis-prevent
+        >
         {/* Free Shipping Progress Strip */}
         {step === 'bag' && items.length > 0 && (
           <div className="shipping-bar-wrap">
@@ -2546,6 +2550,7 @@ export function BagDrawer({
             </div>
           </div>
         )}
+        </div>
 
         {step === 'delivery' && (
           <div className="drawer-footer">

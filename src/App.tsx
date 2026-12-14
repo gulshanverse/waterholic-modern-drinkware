@@ -547,6 +547,7 @@ export default function App() {
   const showcaseRef = useRef<HTMLElement | null>(null);
   const showcaseFramesWrapRef = useRef<HTMLDivElement | null>(null);
   const showcaseTriggerRef = useRef<ScrollTrigger | null>(null);
+  const lenisRef = useRef<InstanceType<typeof Lenis> | null>(null);
   const showcaseSwipeRef = useRef<{
     active: boolean;
     startX: number;
@@ -1182,6 +1183,7 @@ export default function App() {
         easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
         smoothWheel: true,
       });
+      lenisRef.current = lenis;
       lenis.on('scroll', ScrollTrigger.update);
       lenisTicker = (time: number) => {
         lenis?.raf(time * 1000);
@@ -1316,12 +1318,69 @@ export default function App() {
             trigger: bentoGridRef.current,
             start: 'top 82%',
             once: true,
+            invalidateOnRefresh: true,
           },
         });
       }
     });
 
+    const scrollToHashTarget = (rawHash: string, immediate = false) => {
+      const id = rawHash.replace(/^#/, '').trim();
+      if (!id) return;
+      const target = document.getElementById(id);
+      if (!target) return;
+      ScrollTrigger.refresh();
+      if (lenis) {
+        lenis.scrollTo(target, {
+          offset: -84,
+          immediate,
+        });
+      } else {
+        target.scrollIntoView({
+          behavior: immediate ? 'auto' : 'smooth',
+          block: 'start',
+        });
+      }
+    };
+
+    let initialHashTimer: number | null = null;
+    if (window.location.hash && window.location.hash.length > 1) {
+      initialHashTimer = window.setTimeout(() => {
+        scrollToHashTarget(window.location.hash, false);
+      }, 140);
+    }
+
+    const onHashChange = () => {
+      if (window.location.hash && window.location.hash.length > 1) {
+        scrollToHashTarget(window.location.hash, false);
+      }
+    };
+
+    const onAnchorClick = (e: MouseEvent) => {
+      const anchor = (e.target as HTMLElement | null)?.closest<HTMLAnchorElement>(
+        'a[href^="#"]'
+      );
+      if (!anchor) return;
+      const href = anchor.getAttribute('href');
+      if (!href || href === '#') return;
+      const target = document.getElementById(href.slice(1));
+      if (!target) return;
+      e.preventDefault();
+      if (window.location.hash !== href) {
+        window.history.pushState(null, '', href);
+      }
+      scrollToHashTarget(href, false);
+    };
+
+    window.addEventListener('hashchange', onHashChange);
+    document.addEventListener('click', onAnchorClick);
+
     return () => {
+      if (initialHashTimer !== null) {
+        window.clearTimeout(initialHashTimer);
+      }
+      window.removeEventListener('hashchange', onHashChange);
+      document.removeEventListener('click', onAnchorClick);
       if (stageTimerRef.current !== null) {
         window.clearTimeout(stageTimerRef.current);
         stageTimerRef.current = null;
@@ -1336,10 +1395,49 @@ export default function App() {
       if (tiltTicker) gsap.ticker.remove(tiltTicker);
       if (lenisTicker) gsap.ticker.remove(lenisTicker);
       lenis?.destroy();
+      lenisRef.current = null;
       heroStage?.removeEventListener('pointermove', onHeroMove);
       heroStage?.removeEventListener('pointerleave', onHeroLeave);
     };
   }, []);
+
+  // Lock background scroll & pause Lenis while any drawer or full-screen modal is open
+  useEffect(() => {
+    const anyOverlayOpen =
+      drawerOpen ||
+      profileDrawerOpen ||
+      compareModalOpen ||
+      conciergeOpen ||
+      mobileMenuOpen ||
+      Boolean(activeModal) ||
+      liveSearchOpen ||
+      adminDashboardOpen;
+
+    if (anyOverlayOpen) {
+      lenisRef.current?.stop();
+      document.documentElement.style.overflow = 'hidden';
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.documentElement.style.overflow = '';
+      document.body.style.overflow = '';
+      lenisRef.current?.start();
+    }
+
+    return () => {
+      document.documentElement.style.overflow = '';
+      document.body.style.overflow = '';
+      lenisRef.current?.start();
+    };
+  }, [
+    drawerOpen,
+    profileDrawerOpen,
+    compareModalOpen,
+    conciergeOpen,
+    mobileMenuOpen,
+    activeModal,
+    liveSearchOpen,
+    adminDashboardOpen,
+  ]);
 
   // Global keyboard shortcuts: Esc closes drawers/modals, "/" jumps to catalog search
   useEffect(() => {

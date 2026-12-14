@@ -235,8 +235,12 @@ export function SiteFooter({
 
   const scrollToSection = (id: string) => {
     const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!el) return;
+    const nextHash = `#${id}`;
+    if (window.location.hash === nextHash) {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    } else {
+      window.location.hash = nextHash;
     }
   };
 

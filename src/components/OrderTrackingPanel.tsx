@@ -2703,72 +2703,94 @@ export function OrderTrackingPanel({
                             className={`order-delivery-sms-switch-track${smsUpdatesDraft ? ' is-on' : ''}`}
                             aria-hidden="true"
                           >
-                            <span className="order-delivery-sms-switch-thumb" />
+                            <span className="order-delivery-sms-switch-thumb">
+                              <svg
+                                className="order-delivery-sms-switch-check"
+                                viewBox="0 0 12 12"
+                                fill="none"
+                                aria-hidden="true"
+                              >
+                                <path
+                                  d="M2.5 6.2L4.9 8.6L9.5 3.6"
+                                  stroke="currentColor"
+                                  strokeWidth="1.9"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                              </svg>
+                            </span>
                           </span>
                         </span>
                       </label>
 
-                      {smsUpdatesDraft && (
-                        <div className="order-delivery-sms-details">
-                          <div className="order-delivery-sms-milestones-row">
-                            <div
-                              className="order-delivery-sms-milestones"
-                              aria-label="SMS alert milestones"
-                            >
-                              {[
-                                { label: 'Dispatched', step: 1 },
-                                { label: 'En route', step: 2 },
-                                { label: 'Arriving', step: 3 },
-                                { label: 'Delivered', step: 4 },
-                              ].map((m) => (
-                                <span
-                                  key={m.label}
-                                  className={`order-delivery-sms-milestone${effectiveStep >= m.step ? ' is-active' : ''}`}
+                      <div
+                        className={`order-delivery-sms-details-collapse${smsUpdatesDraft ? ' is-open' : ''}`}
+                        aria-hidden={!smsUpdatesDraft}
+                      >
+                        <div className="order-delivery-sms-details-inner">
+                          {smsUpdatesDraft && (
+                            <div className="order-delivery-sms-details">
+                              <div className="order-delivery-sms-milestones-row">
+                                <div
+                                  className="order-delivery-sms-milestones"
+                                  aria-label="SMS alert milestones"
                                 >
-                                  {m.label}
+                                  {[
+                                    { label: 'Dispatched', step: 1 },
+                                    { label: 'En route', step: 2 },
+                                    { label: 'Arriving', step: 3 },
+                                    { label: 'Delivered', step: 4 },
+                                  ].map((m) => (
+                                    <span
+                                      key={m.label}
+                                      className={`order-delivery-sms-milestone${effectiveStep >= m.step ? ' is-active' : ''}`}
+                                    >
+                                      {m.label}
+                                    </span>
+                                  ))}
+                                </div>
+                                <button
+                                  type="button"
+                                  className="order-delivery-sms-test-btn"
+                                  data-testid="order-sms-test-btn"
+                                  disabled={smsDispatchState.sending || savingNotes}
+                                  onClick={() =>
+                                    void triggerCourierSmsDispatch(deliveryPhoneDraft)
+                                  }
+                                >
+                                  {smsDispatchState.sending
+                                    ? 'Sending…'
+                                    : 'Send test SMS'}
+                                </button>
+                              </div>
+
+                              {smsDispatchState.error && (
+                                <span
+                                  className="order-delivery-sms-error"
+                                  role="alert"
+                                >
+                                  {smsDispatchState.error}
                                 </span>
-                              ))}
-                            </div>
-                            <button
-                              type="button"
-                              className="order-delivery-sms-test-btn"
-                              data-testid="order-sms-test-btn"
-                              disabled={smsDispatchState.sending || savingNotes}
-                              onClick={() =>
-                                void triggerCourierSmsDispatch(deliveryPhoneDraft)
-                              }
-                            >
-                              {smsDispatchState.sending
-                                ? 'Sending…'
-                                : 'Send test SMS'}
-                            </button>
-                          </div>
+                              )}
 
-                          {smsDispatchState.error && (
-                            <span
-                              className="order-delivery-sms-error"
-                              role="alert"
-                            >
-                              {smsDispatchState.error}
-                            </span>
-                          )}
-
-                          {smsDispatchState.messageBody && (
-                            <div
-                              className="order-delivery-sms-preview"
-                              role="status"
-                              data-testid="order-sms-preview-bubble"
-                            >
-                              <span className="order-delivery-sms-preview-meta">
-                                {smsDispatchState.mode === 'live_twilio'
-                                  ? `SMS sent to ${smsDispatchState.to}`
-                                  : `SMS alert queued for ${smsDispatchState.to}`}
-                              </span>
-                              <p>{smsDispatchState.messageBody}</p>
+                              {smsDispatchState.messageBody && (
+                                <div
+                                  className="order-delivery-sms-preview"
+                                  role="status"
+                                  data-testid="order-sms-preview-bubble"
+                                >
+                                  <span className="order-delivery-sms-preview-meta">
+                                    {smsDispatchState.mode === 'live_twilio'
+                                      ? `SMS sent to ${smsDispatchState.to}`
+                                      : `SMS alert queued for ${smsDispatchState.to}`}
+                                  </span>
+                                  <p>{smsDispatchState.messageBody}</p>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
-                      )}
+                      </div>
                     </div>
                   </div>
 

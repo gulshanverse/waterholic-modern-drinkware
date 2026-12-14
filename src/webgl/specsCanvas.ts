@@ -8,22 +8,25 @@ export function initSpecsCanvas(canvas: HTMLCanvasElement | null): () => void {
   let angle = 0;
   const targetSpeed = 0.008;
   let hoverBoost = 0;
+  let isVisible = true;
   let rafId = 0;
 
   const resize = () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.floor(canvas.clientWidth * dpr);
     const h = Math.floor(canvas.clientHeight * dpr);
-    if (canvas.width !== w || canvas.height !== h) {
+    if (w > 0 && h > 0 && (canvas.width !== w || canvas.height !== h)) {
       canvas.width = w;
       canvas.height = h;
     }
   };
 
-  const onEnter = () => {
+  const onEnter = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse') return;
     hoverBoost = 0.018;
   };
-  const onLeave = () => {
+  const onLeave = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse') return;
     hoverBoost = 0;
   };
 
@@ -31,6 +34,12 @@ export function initSpecsCanvas(canvas: HTMLCanvasElement | null): () => void {
   parent?.addEventListener('pointerenter', onEnter);
   parent?.addEventListener('pointerleave', onLeave);
   window.addEventListener('resize', resize, { passive: true });
+
+  const resizeObserver =
+    typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => resize())
+      : null;
+  resizeObserver?.observe(canvas);
   resize();
 
   const rings = [
@@ -46,9 +55,16 @@ export function initSpecsCanvas(canvas: HTMLCanvasElement | null): () => void {
   ];
 
   const draw = () => {
-    resize();
+    rafId = 0;
     const w = canvas.width;
     const h = canvas.height;
+    if (w === 0 || h === 0) {
+      resize();
+      if (isVisible && !prefersReduced) {
+        rafId = requestAnimationFrame(draw);
+      }
+      return;
+    }
     ctx.clearRect(0, 0, w, h);
 
     const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
@@ -98,15 +114,36 @@ export function initSpecsCanvas(canvas: HTMLCanvasElement | null): () => void {
       ctx.stroke();
     }
 
-    if (!prefersReduced) {
+    if (!prefersReduced && isVisible) {
       rafId = requestAnimationFrame(draw);
     }
   };
 
+  const intersectionObserver =
+    typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(
+          (entries) => {
+            const visible = entries.some((entry) => entry.isIntersecting);
+            isVisible = visible;
+            if (visible && !prefersReduced && rafId === 0) {
+              resize();
+              rafId = requestAnimationFrame(draw);
+            } else if (!visible && rafId !== 0) {
+              cancelAnimationFrame(rafId);
+              rafId = 0;
+            }
+          },
+          { rootMargin: '120px 0px' }
+        )
+      : null;
+
+  intersectionObserver?.observe(canvas);
   rafId = requestAnimationFrame(draw);
 
   return () => {
-    cancelAnimationFrame(rafId);
+    if (rafId !== 0) cancelAnimationFrame(rafId);
+    resizeObserver?.disconnect();
+    intersectionObserver?.disconnect();
     parent?.removeEventListener('pointerenter', onEnter);
     parent?.removeEventListener('pointerleave', onLeave);
     window.removeEventListener('resize', resize);
