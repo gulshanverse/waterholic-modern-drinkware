@@ -157,10 +157,58 @@ const GATE_ENTRY_PRESETS = [
   { label: 'Buzz concierge', value: 'Buzz concierge for entry', kind: 'code' as const },
 ] as const;
 
-const QUICK_DELIVERY_NOTES = [
-  'Leave at front door',
-  'Leave with reception',
-  "Don't ring bell",
+type QuickDeliveryNoteKind =
+  | 'door'
+  | 'bell'
+  | 'code'
+  | 'reception'
+  | 'quiet'
+  | 'call';
+
+interface QuickDeliveryNotePreset {
+  id: string;
+  label: string;
+  value: string;
+  kind: QuickDeliveryNoteKind;
+}
+
+const QUICK_DELIVERY_NOTES: readonly QuickDeliveryNotePreset[] = [
+  {
+    id: 'leave-front-door',
+    label: 'Leave at front door',
+    value: 'Leave at front door',
+    kind: 'door',
+  },
+  {
+    id: 'ring-doorbell',
+    label: 'Ring doorbell',
+    value: 'Ring doorbell',
+    kind: 'bell',
+  },
+  {
+    id: 'gate-code-1234',
+    label: 'Gate code #1234',
+    value: 'Gate code #1234',
+    kind: 'code',
+  },
+  {
+    id: 'leave-reception',
+    label: 'Leave with reception',
+    value: 'Leave with reception',
+    kind: 'reception',
+  },
+  {
+    id: 'dont-ring-bell',
+    label: "Don't ring bell",
+    value: "Don't ring bell",
+    kind: 'quiet',
+  },
+  {
+    id: 'call-upon-arrival',
+    label: 'Call upon arrival',
+    value: 'Call upon arrival',
+    kind: 'call',
+  },
 ] as const;
 
 interface OrderTrackingPanelProps {
@@ -1898,21 +1946,46 @@ export function OrderTrackingPanel({
     }
   };
 
+  const stripQuickPhrase = (text: string, phrase: string): string => {
+    const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`(?:\\.\\s*)?${escaped}(?:\\.\\s*)?`, 'i');
+    return text
+      .replace(pattern, '. ')
+      .replace(/^\.\s*|\.\s*$/g, '')
+      .replace(/\.\s*\./g, '.')
+      .trim();
+  };
+
   const handleApplyQuickNote = (preset: string) => {
+    const normalizedLower = preset.toLowerCase();
+    const isCurrentlyIncluded = deliveryNotesDraft
+      .toLowerCase()
+      .includes(normalizedLower);
+
+    // Keep "Ring doorbell" / "Don't ring bell" chips synced with the doorbell arrival toggle
+    if (normalizedLower === 'ring doorbell') {
+      setRingDoorbellDraft(!isCurrentlyIncluded);
+    } else if (normalizedLower === "don't ring bell" && !isCurrentlyIncluded) {
+      setRingDoorbellDraft(false);
+    }
+
     setDeliveryNotesDraft((prev) => {
       const trimmed = prev.trim();
       if (!trimmed) return preset;
       const escaped = preset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const existingPattern = new RegExp(`(?:\\.\\s*)?${escaped}(?:\\.\\s*)?`, 'i');
       if (existingPattern.test(trimmed)) {
-        const removed = trimmed
-          .replace(existingPattern, '. ')
-          .replace(/^\.\s*|\.\s*$/g, '')
-          .replace(/\.\s*\./g, '.')
-          .trim();
-        return removed;
+        return stripQuickPhrase(trimmed, preset);
       }
-      const combined = `${trimmed}. ${preset}`;
+
+      let base = trimmed;
+      if (normalizedLower === 'ring doorbell') {
+        base = stripQuickPhrase(base, "Don't ring bell");
+      } else if (normalizedLower === "don't ring bell") {
+        base = stripQuickPhrase(base, 'Ring doorbell');
+      }
+
+      const combined = base ? `${base}. ${preset}` : preset;
       return combined.slice(0, 240);
     });
   };
@@ -2578,24 +2651,86 @@ export function OrderTrackingPanel({
                   </div>
 
                   <div
-                    className="order-delivery-notes-chips"
-                    aria-label="Quick drop-off presets"
+                    className="order-quick-notes-bar"
+                    role="group"
+                    aria-label="Preset delivery note quick-chips"
+                    data-testid="order-delivery-quick-chips"
                   >
-                    {QUICK_DELIVERY_NOTES.map((preset) => {
-                      const isIncluded = deliveryNotesDraft
-                        .toLowerCase()
-                        .includes(preset.toLowerCase());
-                      return (
+                    <div className="order-quick-notes-head">
+                      <span className="order-quick-notes-kicker">
+                        <MessageSquareText size={11} aria-hidden="true" />
+                        <span>Quick delivery presets</span>
+                        {(() => {
+                          const selectedCount = QUICK_DELIVERY_NOTES.filter((p) =>
+                            deliveryNotesDraft
+                              .toLowerCase()
+                              .includes(p.value.toLowerCase())
+                          ).length;
+                          return selectedCount > 0 ? (
+                            <span className="order-quick-notes-count tabular-nums">
+                              {selectedCount} selected
+                            </span>
+                          ) : null;
+                        })()}
+                      </span>
+                      {deliveryNotesDraft.trim().length > 0 && (
                         <button
-                          key={preset}
                           type="button"
-                          className={`order-delivery-note-chip${isIncluded ? ' is-selected' : ''}`}
-                          onClick={() => handleApplyQuickNote(preset)}
+                          className="order-quick-notes-clear"
+                          data-testid="order-quick-notes-clear-btn"
+                          onClick={() => setDeliveryNotesDraft('')}
                         >
-                          {preset}
+                          Clear
                         </button>
-                      );
-                    })}
+                      )}
+                    </div>
+                    <div className="order-delivery-notes-chips">
+                      {QUICK_DELIVERY_NOTES.map((preset) => {
+                        const isIncluded = deliveryNotesDraft
+                          .toLowerCase()
+                          .includes(preset.value.toLowerCase());
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            aria-pressed={isIncluded}
+                            className={`order-delivery-note-chip is-quick-preset${isIncluded ? ' is-selected' : ''}`}
+                            data-testid={`quick-note-chip-${preset.id}`}
+                            onClick={() => handleApplyQuickNote(preset.value)}
+                            title={
+                              isIncluded
+                                ? `Remove "${preset.value}"`
+                                : `Add "${preset.value}"`
+                            }
+                          >
+                            {isIncluded ? (
+                              <Check
+                                size={10}
+                                className="order-note-chip-check"
+                                aria-hidden="true"
+                              />
+                            ) : preset.kind === 'bell' ? (
+                              <BellRing size={10} aria-hidden="true" />
+                            ) : preset.kind === 'code' ? (
+                              <KeyRound size={10} aria-hidden="true" />
+                            ) : preset.kind === 'call' ? (
+                              <PhoneCall size={10} aria-hidden="true" />
+                            ) : preset.kind === 'door' || preset.kind === 'reception' ? (
+                              <Package size={10} aria-hidden="true" />
+                            ) : (
+                              <Plus size={10} aria-hidden="true" />
+                            )}
+                            <span
+                              className={
+                                preset.kind === 'code' ? 'tabular-nums' : undefined
+                              }
+                            >
+                              {preset.label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   <textarea
