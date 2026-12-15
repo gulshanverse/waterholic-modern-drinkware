@@ -19870,13 +19870,103 @@ h4 {
   background: rgba(56, 189, 248, 0.11);
 }
 
+.order-tracking-section .order-delivery-sms-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 8px 10px;
+}
+
 .order-tracking-section .order-delivery-sms-toggle {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  flex: 1 1 165px;
+  min-width: 0;
+  padding: 0;
   cursor: pointer;
   user-select: none;
+}
+
+.order-tracking-section .order-delivery-sms-inline-phone {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 148px;
+  min-width: 0;
+  animation: orderSmsInlinePhoneIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes orderSmsInlinePhoneIn {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.order-tracking-section .order-delivery-sms-inline-phone-icon {
+  position: absolute;
+  left: 8px;
+  color: var(--accent);
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.order-tracking-section .order-delivery-sms-inline-phone-input {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 4px 8px 4px 25px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border));
+  background: var(--bg-surface, var(--bg));
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 11.5px;
+  line-height: 1.2;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.order-tracking-section .order-delivery-sms-inline-phone-input::placeholder {
+  color: var(--text-secondary);
+  opacity: 0.78;
+}
+
+.order-tracking-section .order-delivery-sms-inline-phone-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.order-tracking-section .order-delivery-sms-inline-autofill {
+  position: absolute;
+  right: 4px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-surface, var(--bg)));
+  color: var(--accent);
+  font-size: 9.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.order-tracking-section .order-delivery-sms-inline-autofill:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg-surface, var(--bg)));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .order-tracking-section .order-delivery-sms-inline-phone {
+    animation: none;
+  }
 }
 
 .order-tracking-section .order-delivery-sms-icon {
@@ -20979,6 +21069,327 @@ h4 {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* Interactive Delivery Photo Preview Modal (.order-tracking-section) */
+.order-photo-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(12px, 3vw, 28px);
+  background: rgba(6, 11, 22, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: orderPhotoModalFadeIn 0.2s ease both;
+}
+
+@keyframes orderPhotoModalFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.order-photo-modal-dialog {
+  width: min(760px, 100%);
+  max-height: min(90dvh, 760px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: var(--surface, #0f172a);
+  color: var(--text-primary);
+  box-shadow: 0 24px 64px rgba(2, 6, 23, 0.55);
+  overflow: hidden;
+  animation: orderPhotoModalScaleIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes orderPhotoModalScaleIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.order-photo-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface, var(--surface));
+}
+
+.order-photo-modal-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.order-photo-modal-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.order-photo-modal-badge svg {
+  color: var(--accent);
+}
+
+.order-photo-modal-counter {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.order-photo-modal-state-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: rgba(5, 150, 105, 0.14);
+  color: #059669;
+}
+
+[data-theme='dark'] .order-photo-modal-state-pill {
+  background: rgba(52, 211, 153, 0.16);
+  color: #34d399;
+}
+
+.order-photo-modal-state-pill.is-pending {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+}
+
+[data-theme='dark'] .order-photo-modal-state-pill.is-pending {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fbbf24;
+}
+
+.order-photo-modal-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.order-photo-modal-tool-btn,
+.order-photo-modal-close-btn,
+.order-photo-modal-zoom-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg, transparent);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.order-photo-modal-tool-btn,
+.order-photo-modal-close-btn {
+  width: 32px;
+  padding: 0;
+}
+
+.order-photo-modal-zoom-pill {
+  min-width: 48px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.order-photo-modal-tool-btn:hover:not(:disabled),
+.order-photo-modal-zoom-pill:hover,
+.order-photo-modal-close-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+}
+
+.order-photo-modal-tool-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.order-photo-modal-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 240px;
+  max-height: 60dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #070b14;
+  padding: 14px;
+}
+
+.order-photo-modal-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 10px;
+  cursor: zoom-in;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  user-select: none;
+}
+
+.order-photo-modal-img.is-zoomed {
+  cursor: zoom-out;
+}
+
+.order-photo-modal-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: background-color 0.16s ease, transform 0.16s ease, border-color 0.16s ease;
+}
+
+.order-photo-modal-nav:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  transform: translateY(-50%) scale(1.06);
+}
+
+.order-photo-modal-nav.is-prev {
+  left: 12px;
+}
+
+.order-photo-modal-nav.is-next {
+  right: 12px;
+}
+
+.order-photo-modal-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-surface, var(--surface));
+}
+
+.order-photo-modal-filmstrip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.order-photo-modal-film-btn {
+  padding: 0;
+  width: 52px;
+  height: 42px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 2px solid transparent;
+  background: var(--bg);
+  opacity: 0.65;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.order-photo-modal-film-btn:hover {
+  opacity: 0.92;
+}
+
+.order-photo-modal-film-btn.is-active {
+  border-color: var(--accent);
+  opacity: 1;
+  transform: translateY(-1px);
+}
+
+.order-photo-modal-film-btn img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.order-photo-modal-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.order-photo-modal-caption {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.order-photo-modal-remove-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(220, 38, 38, 0.34);
+  background: rgba(220, 38, 38, 0.08);
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+[data-theme='dark'] .order-photo-modal-remove-btn {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.36);
+  background: rgba(248, 113, 113, 0.12);
+}
+
+.order-photo-modal-remove-btn:hover:not(:disabled) {
+  border-color: #dc2626;
+  background: rgba(220, 38, 38, 0.16);
+}
+
+.order-photo-modal-remove-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .order-photo-modal-backdrop,
+  .order-photo-modal-dialog,
+  .order-photo-modal-img {
+    animation: none;
+    transition: none;
+  }
 }
 
 .order-delivery-notes-footer {
