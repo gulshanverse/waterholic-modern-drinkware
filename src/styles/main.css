@@ -19932,6 +19932,41 @@ h4 {
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
+.order-tracking-section .order-delivery-sms-inline-phone-input.has-autofill {
+  padding-right: 68px;
+}
+
+.order-tracking-section .order-delivery-sms-inline-phone-input.has-valid-icon {
+  padding-right: 24px;
+}
+
+.order-tracking-section .order-delivery-sms-inline-phone.is-valid .order-delivery-sms-inline-phone-input {
+  border-color: rgba(5, 150, 105, 0.55);
+}
+
+.order-tracking-section .order-delivery-sms-inline-phone.is-incomplete .order-delivery-sms-inline-phone-input {
+  border-color: rgba(217, 119, 6, 0.6);
+}
+
+.order-tracking-section .order-delivery-sms-inline-valid {
+  position: absolute;
+  right: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: rgba(5, 150, 105, 0.16);
+  color: #059669;
+  pointer-events: none;
+}
+
+[data-theme='dark'] .order-tracking-section .order-delivery-sms-inline-valid {
+  background: rgba(52, 211, 153, 0.18);
+  color: #34d399;
+}
+
 .order-tracking-section .order-delivery-sms-inline-phone-input::placeholder {
   color: var(--text-secondary);
   opacity: 0.78;
@@ -19961,6 +19996,22 @@ h4 {
 .order-tracking-section .order-delivery-sms-inline-autofill:hover {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 18%, var(--bg-surface, var(--bg)));
+}
+
+.order-map-infowindow-thumb-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 5px;
+  overflow: hidden;
+  display: inline-flex;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.order-map-infowindow-thumb-btn:hover {
+  transform: scale(1.06);
+  opacity: 0.92;
 }
 
 @media (prefers-reduced-motion: reduce) {

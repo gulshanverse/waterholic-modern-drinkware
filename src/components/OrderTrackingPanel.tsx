@@ -573,6 +573,7 @@ interface OrderRouteLayerProps {
   onRouteMetrics: (metrics: RouteMetrics | null) => void;
   onTelemetryUpdate: (telemetry: LiveCourierTelemetry | null) => void;
   onRoutePathChange?: (path: LatLngPoint[]) => void;
+  onPreviewPhoto?: (index: number) => void;
 }
 
 function OrderRouteLayer({
@@ -598,6 +599,7 @@ function OrderRouteLayer({
   onRouteMetrics,
   onTelemetryUpdate,
   onRoutePathChange,
+  onPreviewPhoto,
 }: OrderRouteLayerProps) {
   const map = useMap();
   const routesLib = useMapsLibrary('routes');
@@ -1125,11 +1127,18 @@ function OrderRouteLayer({
               <div className="order-map-infowindow-photo">
                 <div className="order-map-infowindow-thumbs">
                   {deliveryPhotoDataUrls.slice(0, 3).map((src, idx) => (
-                    <img
+                    <button
                       key={`infowindow-photo-${idx}`}
-                      src={src}
-                      alt={`Attached front door or gate reference ${idx + 1}`}
-                    />
+                      type="button"
+                      className="order-map-infowindow-thumb-btn"
+                      onClick={() => onPreviewPhoto?.(idx)}
+                      aria-label={`Inspect door photo ${idx + 1} in modal`}
+                    >
+                      <img
+                        src={src}
+                        alt={`Attached front door or gate reference ${idx + 1}`}
+                      />
+                    </button>
                   ))}
                 </div>
                 <span>
@@ -1249,18 +1258,13 @@ export function OrderTrackingPanel({
   const [doorPhotoUploading, setDoorPhotoUploading] = useState<boolean>(false);
   const [doorPhotoError, setDoorPhotoError] = useState<string | null>(null);
   const [isDoorPhotoDragOver, setIsDoorPhotoDragOver] = useState<boolean>(false);
-  const [activePhotoPreviewIdx, setActivePhotoPreviewIdx] = useState<number | null>(
-    null
-  );
-  const [readonlyPreviewIdx, setReadonlyPreviewIdx] = useState<number | null>(
-    null
-  );
   const [photoModalState, setPhotoModalState] = useState<{
     source: 'draft' | 'readonly';
     index: number;
   } | null>(null);
   const [photoModalZoom, setPhotoModalZoom] = useState<number>(1);
   const [photoModalRotation, setPhotoModalRotation] = useState<number>(0);
+  const modalTouchStartXRef = useRef<number | null>(null);
   const doorPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const deliveryPhoneInputRef = useRef<HTMLInputElement | null>(null);
   const smsInlinePhoneInputRef = useRef<HTMLInputElement | null>(null);
@@ -1348,8 +1352,6 @@ export function OrderTrackingPanel({
     setSaveAsDefaultDraft(false);
     setNotesJustSavedAsDefault(false);
     setDoorPhotoError(null);
-    setActivePhotoPreviewIdx(null);
-    setReadonlyPreviewIdx(null);
     setPhotoModalState(null);
     setPhotoModalZoom(1);
     setPhotoModalRotation(0);
@@ -1765,10 +1767,13 @@ export function OrderTrackingPanel({
 
   const triggerCourierSmsDispatch = async (targetPhone: string) => {
     const cleanedPhone = targetPhone.trim();
-    if (!cleanedPhone) {
+    const digitCount = cleanedPhone.replace(/\D/g, '').length;
+    if (!cleanedPhone || digitCount < 7) {
       setSmsDispatchState({
         sending: false,
-        error: 'Enter your mobile number next to the SMS toggle to receive dispatch texts.',
+        error: cleanedPhone
+          ? 'Enter a valid mobile number (at least 7 digits) for SMS alerts.'
+          : 'Enter your mobile number next to the SMS toggle to receive dispatch texts.',
       });
       (smsInlinePhoneInputRef.current ?? deliveryPhoneInputRef.current)?.focus();
       return;
@@ -1934,15 +1939,6 @@ export function OrderTrackingPanel({
   const handleRemoveDraftDoorPhoto = (indexToRemove: number) => {
     setDeliveryPhotosDraft((prev) => prev.filter((_, idx) => idx !== indexToRemove));
     setDoorPhotoError(null);
-    setActivePhotoPreviewIdx((prev) => {
-      if (prev === null) return null;
-      if (prev === indexToRemove) {
-        const nextLen = deliveryPhotosDraft.length - 1;
-        if (nextLen <= 0) return null;
-        return Math.min(indexToRemove, nextLen - 1);
-      }
-      return prev > indexToRemove ? prev - 1 : prev;
-    });
     setPhotoModalState((prev) => {
       if (!prev || prev.source !== 'draft') return prev;
       const nextLen = deliveryPhotosDraft.length - 1;
@@ -2015,7 +2011,7 @@ export function OrderTrackingPanel({
       setIsPinningEntrance(false);
       setDoorPhotoError(null);
       if (cleanedPhotos.length === 0) {
-        setActivePhotoPreviewIdx(null);
+        setPhotoModalState((prev) => (prev?.source === 'draft' ? null : prev));
       }
       if (nextSmsUpdates && nextPhone.trim()) {
         void triggerCourierSmsDispatch(nextPhone.trim());
@@ -2492,6 +2488,7 @@ export function OrderTrackingPanel({
                         onRouteMetrics={setRouteMetrics}
                         onTelemetryUpdate={setLiveTelemetry}
                         onRoutePathChange={setLiveRoutePath}
+                        onPreviewPhoto={(idx) => openPhotoModal('readonly', idx)}
                       />
                     </GoogleMap>
                   </APIProvider>
@@ -2950,52 +2947,71 @@ export function OrderTrackingPanel({
                           </span>
                         </label>
 
-                        {smsUpdatesDraft && (
-                          <div
-                            className="order-delivery-sms-inline-phone"
-                            data-testid="order-sms-inline-phone-wrap"
-                          >
-                            <PhoneCall
-                              size={12}
-                              className="order-delivery-sms-inline-phone-icon"
-                              aria-hidden="true"
-                            />
-                            <input
-                              ref={smsInlinePhoneInputRef}
-                              id={`order-sms-inline-phone-${activeOrder.orderNumber}`}
-                              type="tel"
-                              inputMode="tel"
-                              autoComplete="tel"
-                              maxLength={24}
-                              className="order-delivery-sms-inline-phone-input tabular-nums"
-                              data-testid="order-sms-inline-phone-input"
-                              aria-label="Mobile number for SMS status updates"
-                              placeholder="+1 (555) 234-5678"
-                              value={deliveryPhoneDraft}
-                              onChange={(e) => {
-                                setDeliveryPhoneDraft(e.target.value);
-                                if (smsDispatchState.error) {
-                                  setSmsDispatchState((prev) => ({
-                                    ...prev,
-                                    error: undefined,
-                                  }));
-                                }
-                              }}
-                            />
-                            {!normalizedDraftPhone && fallbackProfilePhone && (
-                              <button
-                                type="button"
-                                className="order-delivery-sms-inline-autofill"
-                                onClick={() =>
-                                  setDeliveryPhoneDraft(fallbackProfilePhone)
-                                }
-                                title={`Use saved phone ${fallbackProfilePhone}`}
-                              >
-                                Use saved
-                              </button>
-                            )}
-                          </div>
-                        )}
+                        {smsUpdatesDraft && (() => {
+                          const phoneDigits = normalizedDraftPhone.replace(/\D/g, '').length;
+                          const isPhoneValid = phoneDigits >= 7;
+                          const isPhoneIncomplete =
+                            normalizedDraftPhone.length > 0 && !isPhoneValid;
+                          const showInlineAutofill =
+                            !normalizedDraftPhone && Boolean(fallbackProfilePhone);
+
+                          return (
+                            <div
+                              className={`order-delivery-sms-inline-phone${isPhoneValid ? ' is-valid' : ''}${isPhoneIncomplete ? ' is-incomplete' : ''}`}
+                              data-testid="order-sms-inline-phone-wrap"
+                            >
+                              <PhoneCall
+                                size={12}
+                                className="order-delivery-sms-inline-phone-icon"
+                                aria-hidden="true"
+                              />
+                              <input
+                                ref={smsInlinePhoneInputRef}
+                                id={`order-sms-inline-phone-${activeOrder.orderNumber}`}
+                                type="tel"
+                                inputMode="tel"
+                                autoComplete="tel"
+                                maxLength={24}
+                                className={`order-delivery-sms-inline-phone-input tabular-nums${showInlineAutofill ? ' has-autofill' : ''}${isPhoneValid ? ' has-valid-icon' : ''}`}
+                                data-testid="order-sms-inline-phone-input"
+                                aria-label="Mobile number for SMS status updates"
+                                aria-invalid={isPhoneIncomplete || undefined}
+                                placeholder="+1 (555) 234-5678"
+                                value={deliveryPhoneDraft}
+                                onChange={(e) => {
+                                  setDeliveryPhoneDraft(e.target.value);
+                                  if (smsDispatchState.error) {
+                                    setSmsDispatchState((prev) => ({
+                                      ...prev,
+                                      error: undefined,
+                                    }));
+                                  }
+                                }}
+                              />
+                              {isPhoneValid && (
+                                <span
+                                  className="order-delivery-sms-inline-valid"
+                                  aria-hidden="true"
+                                  title="Mobile number ready for SMS updates"
+                                >
+                                  <Check size={11} />
+                                </span>
+                              )}
+                              {showInlineAutofill && fallbackProfilePhone && (
+                                <button
+                                  type="button"
+                                  className="order-delivery-sms-inline-autofill"
+                                  onClick={() =>
+                                    setDeliveryPhoneDraft(fallbackProfilePhone)
+                                  }
+                                  title={`Use saved phone ${fallbackProfilePhone}`}
+                                >
+                                  Use saved
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       <div
@@ -3239,7 +3255,9 @@ export function OrderTrackingPanel({
                                 disabled={doorPhotoUploading || savingNotes}
                                 onClick={() => {
                                   setDeliveryPhotosDraft([]);
-                                  setActivePhotoPreviewIdx(null);
+                                  setPhotoModalState((prev) =>
+                                    prev?.source === 'draft' ? null : prev
+                                  );
                                   setDoorPhotoError(null);
                                 }}
                               >
@@ -3256,9 +3274,8 @@ export function OrderTrackingPanel({
                         >
                           {deliveryPhotosDraft.map((photoSrc, idx) => {
                             const isPreviewing =
-                              activePhotoPreviewIdx === idx ||
-                              (photoModalState?.source === 'draft' &&
-                                photoModalState.index === idx);
+                              photoModalState?.source === 'draft' &&
+                              photoModalState.index === idx;
                             return (
                               <div
                                 key={`door-thumb-${idx}`}
@@ -3325,80 +3342,6 @@ export function OrderTrackingPanel({
                             </button>
                           )}
                         </div>
-
-                        {activePhotoPreviewIdx !== null &&
-                          deliveryPhotosDraft[activePhotoPreviewIdx] && (
-                            <div
-                              className="order-delivery-gallery-viewer"
-                              data-testid="order-door-photo-viewer"
-                            >
-                              <div className="order-delivery-gallery-viewer-stage">
-                                <img
-                                  src={deliveryPhotosDraft[activePhotoPreviewIdx]}
-                                  alt={`Preview of front door or gate photo ${activePhotoPreviewIdx + 1}`}
-                                />
-                                {deliveryPhotosDraft.length > 1 && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      className="order-delivery-gallery-nav-btn is-prev"
-                                      onClick={() =>
-                                        setActivePhotoPreviewIdx((prev) =>
-                                          prev === null
-                                            ? 0
-                                            : (prev - 1 + deliveryPhotosDraft.length) %
-                                              deliveryPhotosDraft.length
-                                        )
-                                      }
-                                      aria-label="Previous door photo"
-                                    >
-                                      <ChevronLeft size={14} aria-hidden="true" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="order-delivery-gallery-nav-btn is-next"
-                                      onClick={() =>
-                                        setActivePhotoPreviewIdx((prev) =>
-                                          prev === null
-                                            ? 0
-                                            : (prev + 1) % deliveryPhotosDraft.length
-                                        )
-                                      }
-                                      aria-label="Next door photo"
-                                    >
-                                      <ChevronRight size={14} aria-hidden="true" />
-                                    </button>
-                                  </>
-                                )}
-                                <button
-                                  type="button"
-                                  className="order-delivery-door-expanded-close"
-                                  onClick={() => setActivePhotoPreviewIdx(null)}
-                                  aria-label="Close photo preview"
-                                >
-                                  <X size={12} aria-hidden="true" />
-                                </button>
-                              </div>
-
-                              <div className="order-delivery-gallery-viewer-bar">
-                                <span className="tabular-nums">
-                                  Photo {activePhotoPreviewIdx + 1} of{' '}
-                                  {deliveryPhotosDraft.length} · Click thumbnails to switch
-                                </span>
-                                <button
-                                  type="button"
-                                  className="order-delivery-gallery-viewer-remove"
-                                  disabled={doorPhotoUploading || savingNotes}
-                                  onClick={() =>
-                                    handleRemoveDraftDoorPhoto(activePhotoPreviewIdx)
-                                  }
-                                >
-                                  <Trash2 size={11} aria-hidden="true" />
-                                  <span>Remove</span>
-                                </button>
-                              </div>
-                            </div>
-                          )}
                       </div>
                     ) : (
                       <button
@@ -3592,7 +3535,7 @@ export function OrderTrackingPanel({
                             <button
                               key={`readonly-photo-${idx}`}
                               type="button"
-                              className={`order-delivery-readonly-thumb-btn${readonlyPreviewIdx === idx || isModalOpenHere ? ' is-selected' : ''}`}
+                              className={`order-delivery-readonly-thumb-btn${isModalOpenHere ? ' is-selected' : ''}`}
                               onClick={() => openPhotoModal('readonly', idx)}
                               aria-label={`Open full preview modal for door photo ${idx + 1}`}
                               aria-haspopup="dialog"
@@ -3606,23 +3549,6 @@ export function OrderTrackingPanel({
                           );
                         })}
                       </div>
-                      {readonlyPreviewIdx !== null &&
-                        savedDeliveryPhotos[readonlyPreviewIdx] && (
-                          <div className="order-delivery-door-expanded">
-                            <img
-                              src={savedDeliveryPhotos[readonlyPreviewIdx]}
-                              alt={`Expanded door photo ${readonlyPreviewIdx + 1}`}
-                            />
-                            <button
-                              type="button"
-                              className="order-delivery-door-expanded-close"
-                              onClick={() => setReadonlyPreviewIdx(null)}
-                              aria-label="Close photo preview"
-                            >
-                              <X size={12} aria-hidden="true" />
-                            </button>
-                          </div>
-                        )}
                     </div>
                   )}
                 </div>
@@ -3743,7 +3669,26 @@ export function OrderTrackingPanel({
                   </div>
                 </div>
 
-                <div className="order-photo-modal-stage">
+                <div
+                  className="order-photo-modal-stage"
+                  onTouchStart={(e) => {
+                    if (photoModalZoom > 1 || modalPhotos.length <= 1) return;
+                    modalTouchStartXRef.current = e.touches[0]?.clientX ?? null;
+                  }}
+                  onTouchEnd={(e) => {
+                    const startX = modalTouchStartXRef.current;
+                    modalTouchStartXRef.current = null;
+                    if (startX === null || photoModalZoom > 1 || modalPhotos.length <= 1) {
+                      return;
+                    }
+                    const endX = e.changedTouches[0]?.clientX;
+                    if (typeof endX !== 'number') return;
+                    const deltaX = endX - startX;
+                    if (Math.abs(deltaX) >= 42) {
+                      stepPhotoModal(deltaX < 0 ? 1 : -1);
+                    }
+                  }}
+                >
                   <img
                     src={activeSrc}
                     alt={`Uploaded delivery instruction photo ${photoModalState.index + 1}`}
