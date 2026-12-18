@@ -1264,7 +1264,22 @@ export function OrderTrackingPanel({
   } | null>(null);
   const [photoModalZoom, setPhotoModalZoom] = useState<number>(1);
   const [photoModalRotation, setPhotoModalRotation] = useState<number>(0);
+  const [photoModalPan, setPhotoModalPan] = useState<{ x: number; y: number }>({
+    x: 0,
+    y: 0,
+  });
+  const [isModalDragging, setIsModalDragging] = useState<boolean>(false);
+  const modalPanStartRef = useRef<{
+    pointerX: number;
+    pointerY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  } | null>(null);
+  const modalSuppressClickRef = useRef<boolean>(false);
   const modalTouchStartXRef = useRef<number | null>(null);
+  const modalCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const modalReturnFocusRef = useRef<HTMLElement | null>(null);
   const doorPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const deliveryPhoneInputRef = useRef<HTMLInputElement | null>(null);
   const smsInlinePhoneInputRef = useRef<HTMLInputElement | null>(null);
@@ -1355,6 +1370,7 @@ export function OrderTrackingPanel({
     setPhotoModalState(null);
     setPhotoModalZoom(1);
     setPhotoModalRotation(0);
+    setPhotoModalPan({ x: 0, y: 0 });
     setNotesJustSaved(false);
   }, [
     activeOrder?.orderNumber,
@@ -1876,9 +1892,17 @@ export function OrderTrackingPanel({
 
   const openPhotoModal = useCallback(
     (source: 'draft' | 'readonly', index: number) => {
+      modalReturnFocusRef.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
       setPhotoModalZoom(1);
       setPhotoModalRotation(0);
+      setPhotoModalPan({ x: 0, y: 0 });
       setPhotoModalState({ source, index });
+      window.requestAnimationFrame(() => {
+        modalCloseBtnRef.current?.focus();
+      });
     },
     []
   );
@@ -1887,6 +1911,14 @@ export function OrderTrackingPanel({
     setPhotoModalState(null);
     setPhotoModalZoom(1);
     setPhotoModalRotation(0);
+    setPhotoModalPan({ x: 0, y: 0 });
+    setIsModalDragging(false);
+    modalPanStartRef.current = null;
+    const returnEl = modalReturnFocusRef.current;
+    modalReturnFocusRef.current = null;
+    if (returnEl && document.contains(returnEl)) {
+      window.requestAnimationFrame(() => returnEl.focus());
+    }
   }, []);
 
   const stepPhotoModal = useCallback(
@@ -1903,6 +1935,7 @@ export function OrderTrackingPanel({
       });
       setPhotoModalZoom(1);
       setPhotoModalRotation(0);
+      setPhotoModalPan({ x: 0, y: 0 });
     },
     [deliveryPhotosDraft, savedDeliveryPhotos]
   );
@@ -1925,11 +1958,16 @@ export function OrderTrackingPanel({
         setPhotoModalZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))));
       } else if (e.key === '-') {
         e.preventDefault();
-        setPhotoModalZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))));
+        setPhotoModalZoom((z) => {
+          const next = Math.max(1, Number((z - 0.25).toFixed(2)));
+          if (next <= 1) setPhotoModalPan({ x: 0, y: 0 });
+          return next;
+        });
       } else if (e.key === '0') {
         e.preventDefault();
         setPhotoModalZoom(1);
         setPhotoModalRotation(0);
+        setPhotoModalPan({ x: 0, y: 0 });
       }
     };
     window.addEventListener('keydown', onModalKeyDown, true);
@@ -3455,25 +3493,65 @@ export function OrderTrackingPanel({
                           Clear
                         </button>
                       )}
-                      <button
-                        type="submit"
-                        className="order-delivery-notes-save-btn"
-                        data-testid="order-delivery-notes-save"
-                        disabled={
-                          savingNotes ||
-                          doorPhotoUploading ||
-                          !canSubmitDeliveryNotes
-                        }
-                      >
-                        <Send size={12} aria-hidden="true" />
-                        <span>
-                          {savingNotes
-                            ? 'Sending…'
-                            : hasSavedDeliveryDetails
-                              ? 'Update Details'
-                              : 'Send to Courier'}
-                        </span>
-                      </button>
+                      {(() => {
+                        const isSaveButtonSuccess =
+                          notesJustSaved && !savingNotes && !isDeliveryNotesDirty;
+                        return (
+                          <button
+                            type="submit"
+                            className={`order-delivery-notes-save-btn${isSaveButtonSuccess ? ' is-just-saved' : ''}`}
+                            data-testid="order-delivery-notes-save"
+                            disabled={
+                              savingNotes ||
+                              doorPhotoUploading ||
+                              !canSubmitDeliveryNotes
+                            }
+                          >
+                            {isSaveButtonSuccess ? (
+                              <span
+                                className="order-delivery-save-check-wrap"
+                                aria-hidden="true"
+                              >
+                                <svg
+                                  className="order-delivery-save-check-svg"
+                                  viewBox="0 0 14 14"
+                                  fill="none"
+                                >
+                                  <circle
+                                    className="order-delivery-save-check-ring"
+                                    cx="7"
+                                    cy="7"
+                                    r="6"
+                                    stroke="currentColor"
+                                    strokeWidth="1.35"
+                                  />
+                                  <path
+                                    className="order-delivery-save-check-path"
+                                    d="M4.2 7.2L6.1 9.1L9.9 5.1"
+                                    stroke="currentColor"
+                                    strokeWidth="1.7"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  />
+                                </svg>
+                              </span>
+                            ) : (
+                              <Send size={12} aria-hidden="true" />
+                            )}
+                            <span>
+                              {savingNotes
+                                ? 'Sending…'
+                                : isSaveButtonSuccess
+                                  ? hasSavedDeliveryDetails
+                                    ? 'Updated'
+                                    : 'Cleared'
+                                  : hasSavedDeliveryDetails
+                                    ? 'Update Details'
+                                    : 'Send to Courier'}
+                            </span>
+                          </button>
+                        );
+                      })()}
                     </div>
                   </div>
                 </form>
@@ -3608,9 +3686,11 @@ export function OrderTrackingPanel({
                       data-testid="order-photo-modal-zoom-out"
                       disabled={photoModalZoom <= 1}
                       onClick={() =>
-                        setPhotoModalZoom((z) =>
-                          Math.max(1, Number((z - 0.25).toFixed(2)))
-                        )
+                        setPhotoModalZoom((z) => {
+                          const next = Math.max(1, Number((z - 0.25).toFixed(2)));
+                          if (next <= 1) setPhotoModalPan({ x: 0, y: 0 });
+                          return next;
+                        })
                       }
                       aria-label="Zoom out"
                       title="Zoom out (-)"
@@ -3624,6 +3704,7 @@ export function OrderTrackingPanel({
                       onClick={() => {
                         setPhotoModalZoom(1);
                         setPhotoModalRotation(0);
+                        setPhotoModalPan({ x: 0, y: 0 });
                       }}
                       title="Reset zoom and rotation (0)"
                     >
@@ -3657,6 +3738,7 @@ export function OrderTrackingPanel({
                       <RotateCw size={15} aria-hidden="true" />
                     </button>
                     <button
+                      ref={modalCloseBtnRef}
                       type="button"
                       className="order-photo-modal-close-btn"
                       data-testid="order-photo-modal-close"
@@ -3671,6 +3753,20 @@ export function OrderTrackingPanel({
 
                 <div
                   className="order-photo-modal-stage"
+                  data-lenis-prevent
+                  onWheel={(e) => {
+                    if (Math.abs(e.deltaY) < 4) return;
+                    e.preventDefault();
+                    const step = e.deltaY < 0 ? 0.2 : -0.2;
+                    setPhotoModalZoom((z) => {
+                      const next = Math.min(
+                        2.5,
+                        Math.max(1, Number((z + step).toFixed(2)))
+                      );
+                      if (next <= 1) setPhotoModalPan({ x: 0, y: 0 });
+                      return next;
+                    });
+                  }}
                   onTouchStart={(e) => {
                     if (photoModalZoom > 1 || modalPhotos.length <= 1) return;
                     modalTouchStartXRef.current = e.touches[0]?.clientX ?? null;
@@ -3692,17 +3788,69 @@ export function OrderTrackingPanel({
                   <img
                     src={activeSrc}
                     alt={`Uploaded delivery instruction photo ${photoModalState.index + 1}`}
-                    className={`order-photo-modal-img${photoModalZoom > 1 ? ' is-zoomed' : ''}`}
+                    draggable={false}
+                    className={`order-photo-modal-img${photoModalZoom > 1 ? ' is-zoomed' : ''}${isModalDragging ? ' is-dragging' : ''}`}
                     style={{
-                      transform: `scale(${photoModalZoom}) rotate(${photoModalRotation}deg)`,
+                      transform: `translate(${photoModalPan.x}px, ${photoModalPan.y}px) scale(${photoModalZoom}) rotate(${photoModalRotation}deg)`,
                     }}
-                    onClick={() =>
-                      setPhotoModalZoom((z) => (z > 1 ? 1 : 1.75))
-                    }
+                    onPointerDown={(e) => {
+                      if (photoModalZoom <= 1) return;
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      modalPanStartRef.current = {
+                        pointerX: e.clientX,
+                        pointerY: e.clientY,
+                        originX: photoModalPan.x,
+                        originY: photoModalPan.y,
+                        moved: false,
+                      };
+                      setIsModalDragging(true);
+                    }}
+                    onPointerMove={(e) => {
+                      const drag = modalPanStartRef.current;
+                      if (!drag) return;
+                      const dx = e.clientX - drag.pointerX;
+                      const dy = e.clientY - drag.pointerY;
+                      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+                        drag.moved = true;
+                      }
+                      const maxOffset = Math.round((photoModalZoom - 1) * 180);
+                      setPhotoModalPan({
+                        x: Math.max(-maxOffset, Math.min(maxOffset, drag.originX + dx)),
+                        y: Math.max(-maxOffset, Math.min(maxOffset, drag.originY + dy)),
+                      });
+                    }}
+                    onPointerUp={(e) => {
+                      const drag = modalPanStartRef.current;
+                      if (drag?.moved) {
+                        modalSuppressClickRef.current = true;
+                      }
+                      modalPanStartRef.current = null;
+                      setIsModalDragging(false);
+                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      }
+                    }}
+                    onPointerCancel={() => {
+                      modalPanStartRef.current = null;
+                      setIsModalDragging(false);
+                    }}
+                    onClick={() => {
+                      if (modalSuppressClickRef.current) {
+                        modalSuppressClickRef.current = false;
+                        return;
+                      }
+                      setPhotoModalZoom((z) => {
+                        if (z > 1) {
+                          setPhotoModalPan({ x: 0, y: 0 });
+                          return 1;
+                        }
+                        return 1.75;
+                      });
+                    }}
                     title={
                       photoModalZoom > 1
-                        ? 'Click to fit screen'
-                        : 'Click to zoom in'
+                        ? 'Drag to pan · Click to fit screen'
+                        : 'Click or scroll to zoom in'
                     }
                   />
 
@@ -3749,6 +3897,7 @@ export function OrderTrackingPanel({
                             onClick={() => {
                               setPhotoModalZoom(1);
                               setPhotoModalRotation(0);
+                              setPhotoModalPan({ x: 0, y: 0 });
                               setPhotoModalState((prev) =>
                                 prev ? { ...prev, index: idx } : null
                               );
