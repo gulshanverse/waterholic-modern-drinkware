@@ -35,6 +35,7 @@ import {
 import {
   AlertTriangle,
   ArrowRight,
+  Bell,
   Check,
   ClipboardList,
   Cloud,
@@ -48,17 +49,26 @@ import {
   LogIn,
   LogOut,
   Navigation,
+  Palette,
   RotateCcw,
   Share2,
   ShieldCheck,
+  ShoppingBag,
   Snowflake,
   Trash2,
   Truck,
 } from 'lucide-react';
 import {
+  deleteProductAlertInCloud,
   generateWishlistShareLink,
   type GeneratedWishlistShareResult,
 } from '../services/firestoreCommerceSuite';
+import {
+  COLORWAYS_UPDATED_EVENT,
+  deleteSavedColorway,
+  loadSavedColorways,
+  type SavedCustomColorway,
+} from '../utils/savedColorways';
 import type { SharedWishlistPayload } from './SharedWishlistModal';
 import {
   triggerAddToBagHaptic,
@@ -188,9 +198,24 @@ export function ProfileDrawer({
     authError,
     cloudReferrals,
     cloudSubscriptions,
+    cloudAlerts,
     signInWithGoogle,
     signOutUser,
   } = useAuth();
+  const [savedColorways, setSavedColorways] = useState<SavedCustomColorway[]>(
+    () => loadSavedColorways()
+  );
+  const [removingAlertId, setRemovingAlertId] = useState<string | null>(null);
+  useEffect(() => {
+    const syncColorways = () => setSavedColorways(loadSavedColorways());
+    syncColorways();
+    window.addEventListener(COLORWAYS_UPDATED_EVENT, syncColorways);
+    window.addEventListener('storage', syncColorways);
+    return () => {
+      window.removeEventListener(COLORWAYS_UPDATED_EVENT, syncColorways);
+      window.removeEventListener('storage', syncColorways);
+    };
+  }, [open]);
   const activeSubscriptionsCount = useMemo(
     () => cloudSubscriptions.filter((s) => s.status !== 'cancelled').length,
     [cloudSubscriptions]
@@ -1238,6 +1263,7 @@ export function ProfileDrawer({
                     defaultPhone={profile.phone}
                     defaultDeliveryInstructions={profile.defaultDeliveryInstructions}
                     onUpdateDeliveryNotes={onUpdateOrderDeliveryNotes}
+                    onReorderItems={onReorderItems}
                   />
                 </div>
               )}
@@ -1737,9 +1763,155 @@ export function ProfileDrawer({
             </div>
           )}
 
-          {/* TAB 4: SAVED WISHLIST */}
+          {/* TAB 4: SAVED WISHLIST, CUSTOM COLORWAYS & RESTOCK ALERTS */}
           {activeTab === 'wishlist' && (
             <div className="profile-stack">
+              {/* Saved Custom 3D Studio Colorways */}
+              <div
+                className="profile-card saved-colorways-card"
+                data-testid="profile-saved-colorways-card"
+              >
+                <div className="saved-section-head">
+                  <div className="saved-section-title">
+                    <Palette size={15} aria-hidden="true" />
+                    <strong>Saved Custom Colorways ({savedColorways.length})</strong>
+                  </div>
+                  <a
+                    href="#studio-3d"
+                    className="saved-section-link"
+                    onClick={onClose}
+                  >
+                    Open 3D Studio
+                  </a>
+                </div>
+                {savedColorways.length === 0 ? (
+                  <p className="saved-section-empty">
+                    Customize a finish, size, and laser engraving in the 3D Studio and tap Save Colorway to keep it here.
+                  </p>
+                ) : (
+                  <div className="saved-colorways-list">
+                    {savedColorways.map((cw) => (
+                      <div key={cw.id} className="saved-colorway-row">
+                        <span
+                          className={`saved-colorway-swatch${cw.isGlass ? ' swatch-transparent' : ''}`}
+                          style={cw.isGlass ? undefined : { background: cw.finishHex }}
+                          aria-hidden="true"
+                        />
+                        <div className="saved-colorway-info">
+                          <strong>{cw.label}</strong>
+                          <span>
+                            {cw.finishLabel} · {cw.sizeLabel}
+                            {cw.engravingText ? ` · “${cw.engravingText}” (${cw.engravingFont ?? 'sans'})` : ''}
+                            {cw.showBoot ? ' · Silicone Boot' : ''}
+                          </span>
+                        </div>
+                        <div className="saved-colorway-actions">
+                          <button
+                            type="button"
+                            className="saved-colorway-bag-btn"
+                            aria-label={`Add ${cw.label} to bag`}
+                            onClick={() => {
+                              const flagship =
+                                PRODUCTS.find((p) => p.id === 'waterholic-flagship-flask') ??
+                                PRODUCTS[0];
+                              onAddToBag({
+                                product: flagship,
+                                finish: {
+                                  id: cw.finishId,
+                                  name: cw.finishLabel,
+                                  hex: cw.finishHex,
+                                  isTransparent: cw.isGlass,
+                                },
+                                sizeLabel: cw.sizeLabel,
+                                unitPrice: cw.priceUsd,
+                                qty: 1,
+                                engravingText: cw.engravingText,
+                              });
+                              onShowToast?.(`Added ${cw.label} to your bag.`);
+                            }}
+                          >
+                            <ShoppingBag size={13} aria-hidden="true" />
+                            <span>Add</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="saved-colorway-del-btn"
+                            aria-label={`Delete saved colorway ${cw.label}`}
+                            onClick={() => {
+                              setSavedColorways(deleteSavedColorway(cw.id));
+                              onShowToast?.('Removed saved colorway.');
+                            }}
+                          >
+                            <Trash2 size={13} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Active Restock & Price Drop Alerts */}
+              <div
+                className="profile-card restock-alerts-card"
+                data-testid="profile-restock-alerts-card"
+              >
+                <div className="saved-section-head">
+                  <div className="saved-section-title">
+                    <Bell size={15} aria-hidden="true" />
+                    <strong>Restock &amp; Drop Alerts ({cloudAlerts.length})</strong>
+                  </div>
+                </div>
+                {!user ? (
+                  <p className="saved-section-empty">
+                    Sign in with Google to receive instant restock and price-drop alerts on your saved finishes.
+                  </p>
+                ) : cloudAlerts.length === 0 ? (
+                  <p className="saved-section-empty">
+                    No active alerts yet. Open any product card to subscribe to Restock, Price Drop, or Limited Drop alerts.
+                  </p>
+                ) : (
+                  <div className="restock-alerts-list">
+                    {cloudAlerts.map((alert) => (
+                      <div key={alert.id} className="restock-alert-row">
+                        <div className="restock-alert-info">
+                          <span className={`restock-alert-chip is-${alert.alertType}`}>
+                            {alert.alertType === 'restock'
+                              ? 'Restock'
+                              : alert.alertType === 'price_drop'
+                                ? 'Price Drop'
+                                : 'Limited Drop'}
+                          </span>
+                          <strong>{alert.productName}</strong>
+                          <span>
+                            {alert.finishName} · Target {formatPrice(alert.targetPrice)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="saved-colorway-del-btn"
+                          disabled={removingAlertId === alert.id}
+                          aria-label={`Remove alert for ${alert.productName}`}
+                          onClick={async () => {
+                            setRemovingAlertId(alert.id);
+                            try {
+                              await deleteProductAlertInCloud(user, alert.id);
+                              onShowToast?.(`Removed alert for ${alert.productName}.`);
+                            } catch {
+                              onShowToast?.('Could not remove alert right now.');
+                            } finally {
+                              setRemovingAlertId(null);
+                            }
+                          }}
+                        >
+                          <Trash2 size={13} aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               {savedProducts.length === 0 ? (
                 <div
                   className="profile-empty-box profile-empty-box--wishlist"

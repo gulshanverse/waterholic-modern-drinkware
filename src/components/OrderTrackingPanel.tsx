@@ -10,6 +10,7 @@ import {
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
 import {
+  AlertTriangle,
   BellRing,
   BookmarkCheck,
   Camera,
@@ -36,6 +37,8 @@ import {
   RotateCcw,
   RotateCw,
   Send,
+  ShieldCheck,
+  ShoppingBag,
   Smartphone,
   Star,
   Timer,
@@ -46,6 +49,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import type { BagLineItem } from './BagDrawer';
 import type {
   DefaultDeliveryInstructions,
   OrderRecord,
@@ -233,6 +237,7 @@ interface OrderTrackingPanelProps {
     saveAsDefault?: boolean,
     smsStatusUpdatesEnabled?: boolean
   ) => Promise<void> | void;
+  onReorderItems?: (items: BagLineItem[], orderNumber?: string) => void;
 }
 
 const MAX_DOOR_PHOTOS = 4;
@@ -1206,6 +1211,7 @@ export function OrderTrackingPanel({
   defaultPhone,
   defaultDeliveryInstructions,
   onUpdateDeliveryNotes,
+  onReorderItems,
 }: OrderTrackingPanelProps) {
   const [selectedOrderNumber, setSelectedOrderNumber] = useState<string>(() =>
     focusedOrderNumber || pickDefaultOrderNumber(orders)
@@ -1294,6 +1300,19 @@ export function OrderTrackingPanel({
   );
   const [countdownSeconds, setCountdownSeconds] = useState<number>(0);
   const syncedRouteSignatureRef = useRef<string>('');
+  const [issueSheetOpen, setIssueSheetOpen] = useState<boolean>(false);
+  const [issueReason, setIssueReason] = useState<string>('Damaged vessel');
+  const [issueDetails, setIssueDetails] = useState<string>('');
+  const [reportedIssues, setReportedIssues] = useState<
+    Record<string, { reason: string; details: string; reportedAt: string }>
+  >(() => {
+    try {
+      const raw = window.localStorage.getItem('wh_order_issues_v1');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
 
   // Sync external focusedOrderNumber when user clicks "Live Map" on a specific order card
   useEffect(() => {
@@ -3633,6 +3652,234 @@ export function OrderTrackingPanel({
               </div>
             ) : null}
           </div>
+
+          {/* Live Courier Handoff PIN & Proof-of-Delivery Timeline */}
+          {(effectiveStep === 3 || effectiveStep === 4) && (() => {
+            const hash = activeOrder.orderNumber
+              .split('')
+              .reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) >>> 0, 7);
+            const handoffPin = String(1000 + (hash % 9000));
+            const existingIssue = reportedIssues[activeOrder.orderNumber];
+            const isDeliveredView = effectiveStep === 4;
+            const proofMilestones = [
+              {
+                label: 'Hub Dispatched',
+                meta: 'Sealed & thermal-checked',
+                done: true,
+              },
+              {
+                label: 'Out for Delivery',
+                meta: `Courier ${courierProfile.name.split(' ')[0]} assigned`,
+                done: true,
+              },
+              {
+                label: isDeliveredView ? 'Doorstep Handoff' : 'Scheduled Handoff',
+                meta: activeOrder.scheduledDropOffSlot
+                  ? `${activeOrder.scheduledDropOffSlot}${activeOrder.scheduledDropOffSpot ? ` · ${activeOrder.scheduledDropOffSpot}` : ''}`
+                  : isDeliveredView
+                    ? 'Left at shipping address'
+                    : `Est. arrival ${countdownEtaClock}`,
+                done: isDeliveredView,
+              },
+              {
+                label: 'Proof of Delivery',
+                meta:
+                  savedDeliveryPhotos.length > 0
+                    ? `${savedDeliveryPhotos.length} photo${savedDeliveryPhotos.length > 1 ? 's' : ''} attached`
+                    : isDeliveredView
+                      ? 'Verified via handoff PIN'
+                      : 'Pending drop-off confirmation',
+                done: isDeliveredView || savedDeliveryPhotos.length > 0,
+              },
+            ];
+
+            const handleSubmitIssue = (e: React.FormEvent) => {
+              e.preventDefault();
+              const nextEntry = {
+                reason: issueReason,
+                details: issueDetails.trim(),
+                reportedAt: new Date().toLocaleTimeString('en-US', {
+                  hour: 'numeric',
+                  minute: '2-digit',
+                }),
+              };
+              const nextMap = {
+                ...reportedIssues,
+                [activeOrder.orderNumber]: nextEntry,
+              };
+              setReportedIssues(nextMap);
+              setIssueSheetOpen(false);
+              setIssueDetails('');
+              try {
+                window.localStorage.setItem(
+                  'wh_order_issues_v1',
+                  JSON.stringify(nextMap)
+                );
+              } catch {
+                // Ignore storage quota errors
+              }
+            };
+
+            return (
+              <div
+                className={`order-pod-card${isDeliveredView ? ' is-delivered' : ''}`}
+                data-testid="order-pod-timeline-card"
+              >
+                <div className="order-pod-head">
+                  <div className="order-pod-head-left">
+                    <span className="order-pod-icon" aria-hidden="true">
+                      {isDeliveredView ? (
+                        <PackageCheck size={16} />
+                      ) : (
+                        <ShieldCheck size={16} />
+                      )}
+                    </span>
+                    <div>
+                      <strong>
+                        {isDeliveredView
+                          ? 'Proof of Delivery Timeline'
+                          : 'Courier Handoff Status'}
+                      </strong>
+                      <span>
+                        {isDeliveredView
+                          ? `Verified drop-off for #${activeOrder.orderNumber}`
+                          : 'Share this PIN with your courier for secure handoff'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="order-pod-pin-badge tabular-nums">
+                    <span className="order-pod-pin-label">Handoff PIN</span>
+                    <strong>{handoffPin}</strong>
+                  </div>
+                </div>
+
+                <div className="order-pod-milestones" role="list">
+                  {proofMilestones.map((m, idx) => (
+                    <div
+                      key={m.label}
+                      role="listitem"
+                      className={`order-pod-step${m.done ? ' is-done' : ''}`}
+                    >
+                      <span className="order-pod-step-dot" aria-hidden="true">
+                        {m.done ? <Check size={11} /> : idx + 1}
+                      </span>
+                      <div className="order-pod-step-copy">
+                        <strong>{m.label}</strong>
+                        <span>{m.meta}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {savedDeliveryPhotos.length > 0 && (
+                  <div className="order-pod-photo-row">
+                    <button
+                      type="button"
+                      className="order-pod-photo-thumb"
+                      onClick={() => openPhotoModal('readonly', 0)}
+                      aria-label="Open proof of delivery photo preview"
+                    >
+                      <img
+                        src={savedDeliveryPhotos[0]}
+                        alt="Proof of delivery"
+                      />
+                    </button>
+                    <div className="order-pod-photo-copy">
+                      <strong>Drop-off Photo Logged</strong>
+                      <span>
+                        Tap to inspect in full zoom preview
+                        {savedDeliveryPhotos.length > 1
+                          ? ` (+${savedDeliveryPhotos.length - 1} more)`
+                          : ''}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="order-pod-actions">
+                  {onReorderItems && (
+                    <button
+                      type="button"
+                      className="order-pod-action-btn is-primary"
+                      data-testid="order-pod-reorder-btn"
+                      onClick={() =>
+                        onReorderItems(
+                          activeOrder.items,
+                          activeOrder.orderNumber
+                        )
+                      }
+                    >
+                      <ShoppingBag size={13} aria-hidden="true" />
+                      <span>Reorder Items</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`order-pod-action-btn${existingIssue ? ' is-reported' : ''}`}
+                    data-testid="order-pod-report-btn"
+                    onClick={() => setIssueSheetOpen((v) => !v)}
+                  >
+                    {existingIssue ? (
+                      <>
+                        <CheckCircle2 size={13} aria-hidden="true" />
+                        <span>Issue Reported · {existingIssue.reason}</span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertTriangle size={13} aria-hidden="true" />
+                        <span>Report an Issue</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {issueSheetOpen && (
+                  <form
+                    className="order-pod-issue-form"
+                    onSubmit={handleSubmitIssue}
+                  >
+                    <div className="order-pod-issue-chips" role="group" aria-label="Issue category">
+                      {[
+                        'Damaged vessel',
+                        'Missing item',
+                        'Wrong drop-off',
+                        'Late delivery',
+                      ].map((reason) => (
+                        <button
+                          key={reason}
+                          type="button"
+                          className={`order-pod-issue-chip${issueReason === reason ? ' is-active' : ''}`}
+                          onClick={() => setIssueReason(reason)}
+                        >
+                          {reason}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="text"
+                      maxLength={180}
+                      className="order-pod-issue-input"
+                      placeholder="Optional note for Waterholic concierge..."
+                      value={issueDetails}
+                      onChange={(e) => setIssueDetails(e.target.value)}
+                    />
+                    <div className="order-pod-issue-footer">
+                      <button
+                        type="button"
+                        className="order-pod-issue-cancel"
+                        onClick={() => setIssueSheetOpen(false)}
+                      >
+                        Cancel
+                      </button>
+                      <button type="submit" className="order-pod-issue-submit">
+                        Submit Issue Report
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            );
+          })()}
         </>
       )}
 

@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import gsap from 'gsap';
 import {
+  BookmarkPlus,
   Box,
   Camera,
   Check,
@@ -42,6 +43,7 @@ import {
   checkWebXrArSupport,
   requestWebXrArSession,
 } from '../utils/webxrSupport';
+import { saveCustomColorway } from '../utils/savedColorways';
 import { useCurrency } from '../contexts/CurrencyContext';
 
 export type StudioFinishKey =
@@ -461,6 +463,11 @@ export function BottleStudio3D({
   const [studioEngraving, setStudioEngraving] = useState<string>(
     engravingEnabled ? engravingText : ''
   );
+  const [studioEngravingFont, setStudioEngravingFont] = useState<
+    'sans' | 'serif' | 'mono'
+  >(engravingFont);
+  const [colorwaySaved, setColorwaySaved] = useState<boolean>(false);
+  const colorwayTimerRef = useRef<number | null>(null);
   const [exploded, setExploded] = useState<number>(0);
   const [showBoot, setShowBoot] = useState<boolean>(
     initialShowBoot !== undefined ? initialShowBoot : true
@@ -770,13 +777,17 @@ export function BottleStudio3D({
   }, [engravingEnabled, engravingText]);
 
   useEffect(() => {
+    setStudioEngravingFont(engravingFont);
+  }, [engravingFont]);
+
+  useEffect(() => {
     stateRef.current = {
       theme,
       daypart,
       studioFinish,
       studioSize,
       studioEngraving,
-      engravingFont,
+      engravingFont: studioEngravingFont,
       exploded,
       showBoot,
       autoSpin,
@@ -790,7 +801,7 @@ export function BottleStudio3D({
       studioFinish,
       studioSize,
       studioEngraving,
-      engravingFont
+      studioEngravingFont
     );
     sceneApiRef.current?.syncArMode();
   }, [
@@ -799,7 +810,7 @@ export function BottleStudio3D({
     studioFinish,
     studioSize,
     studioEngraving,
-    engravingFont,
+    studioEngravingFont,
     exploded,
     showBoot,
     autoSpin,
@@ -3123,32 +3134,103 @@ export function BottleStudio3D({
                   </div>
                 </div>
 
-                {/* Live Monogram Engraving */}
-                <div className="studio3d-dock-group">
-                  <label
-                    htmlFor="studio3d-engraving-input"
-                    className="studio3d-dock-label"
+                {/* Live Custom Laser Engraving Studio */}
+                <div className="studio3d-dock-group studio3d-engraving-group">
+                  <div className="studio3d-engraving-head">
+                    <label
+                      htmlFor="studio3d-engraving-input"
+                      className="studio3d-dock-label"
+                    >
+                      Laser Engraving
+                    </label>
+                    <span className="studio3d-engraving-count tabular-nums">
+                      {studioEngraving.length}/12
+                    </span>
+                  </div>
+                  <div className="studio3d-engraving-input-row">
+                    <input
+                      id="studio3d-engraving-input"
+                      type="text"
+                      maxLength={12}
+                      value={studioEngraving}
+                      placeholder="Initials or mantra"
+                      aria-label="Custom laser engraving text on 3D bottle"
+                      className="studio3d-engraving-input"
+                      data-font={studioEngravingFont}
+                      onChange={(e) => {
+                        const nextVal = e.target.value;
+                        setStudioEngraving(nextVal);
+                        onSyncEngraving?.({
+                          enabled: nextVal.trim().length > 0,
+                          text: nextVal,
+                        });
+                        pulseStudioInteract();
+                      }}
+                    />
+                    {studioEngraving.length > 0 && (
+                      <button
+                        type="button"
+                        className="studio3d-engraving-clear"
+                        aria-label="Clear engraving"
+                        onClick={() => {
+                          setStudioEngraving('');
+                          onSyncEngraving?.({ enabled: false, text: '' });
+                          pulseStudioInteract();
+                        }}
+                      >
+                        <X size={12} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                  <div
+                    className="studio3d-engraving-fonts"
+                    role="group"
+                    aria-label="Engraving font style"
                   >
-                    Engraving
-                  </label>
-                  <input
-                    id="studio3d-engraving-input"
-                    type="text"
-                    maxLength={12}
-                    value={studioEngraving}
-                    placeholder="None"
-                    aria-label="Custom laser engraving text on 3D bottle"
-                    className="studio3d-engraving-input"
-                    onChange={(e) => {
-                      const nextVal = e.target.value;
-                      setStudioEngraving(nextVal);
-                      onSyncEngraving?.({
-                        enabled: nextVal.trim().length > 0,
-                        text: nextVal,
-                      });
-                      pulseStudioInteract();
-                    }}
-                  />
+                    {(
+                      [
+                        { id: 'sans', label: 'Sans' },
+                        { id: 'serif', label: 'Serif' },
+                        { id: 'mono', label: 'Mono' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        className={`studio3d-font-chip is-${f.id}${studioEngravingFont === f.id ? ' is-active' : ''}`}
+                        onClick={() => {
+                          setStudioEngravingFont(f.id);
+                          triggerMicroHapticTick();
+                          pulseStudioInteract();
+                        }}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div
+                    className="studio3d-engraving-presets"
+                    role="group"
+                    aria-label="Engraving preset phrases"
+                  >
+                    {['HYDRATE', 'PURE 01', 'DAILY SIP', 'ALPINE'].map(
+                      (preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          className={`studio3d-preset-chip${studioEngraving.trim().toUpperCase() === preset ? ' is-active' : ''}`}
+                          onClick={() => {
+                            setStudioEngraving(preset);
+                            onSyncEngraving?.({ enabled: true, text: preset });
+                            triggerMicroHapticTick();
+                            pulseStudioInteract();
+                          }}
+                        >
+                          {preset}
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
 
                 {/* Exploded Thermal Cutaway Slider */}
@@ -3213,6 +3295,48 @@ export function BottleStudio3D({
                   >
                     Turntable
                   </button>
+                  <button
+                    type="button"
+                    className={`studio3d-toggle-btn studio3d-save-cw-btn${colorwaySaved ? ' is-active' : ''}`}
+                    data-testid="studio3d-save-colorway-btn"
+                    onClick={() => {
+                      const label = studioEngraving.trim()
+                        ? `${currentSpec.label} · ${studioEngraving.trim()}`
+                        : `${currentSpec.label} (${studioSize})`;
+                      saveCustomColorway({
+                        label,
+                        finishId: studioFinish,
+                        finishLabel: currentSpec.label,
+                        finishHex: currentSpec.hex,
+                        isGlass: currentSpec.isGlass,
+                        sizeLabel: studioSize,
+                        engravingText: studioEngraving.trim() || undefined,
+                        engravingFont: studioEngravingFont,
+                        engravingOrientation,
+                        showBoot,
+                        chillMist,
+                        priceUsd: computedPrice,
+                      });
+                      setColorwaySaved(true);
+                      onSnapshotSaved?.(
+                        `Saved "${label}" to your Profile colorways.`
+                      );
+                      triggerMicroHapticTick();
+                      if (colorwayTimerRef.current !== null) {
+                        window.clearTimeout(colorwayTimerRef.current);
+                      }
+                      colorwayTimerRef.current = window.setTimeout(() => {
+                        setColorwaySaved(false);
+                      }, 1800);
+                    }}
+                  >
+                    {colorwaySaved ? (
+                      <Check size={13} aria-hidden="true" />
+                    ) : (
+                      <BookmarkPlus size={13} aria-hidden="true" />
+                    )}
+                    {colorwaySaved ? 'Saved' : 'Save Colorway'}
+                  </button>
                 </div>
               </div>
             )}
@@ -3229,7 +3353,7 @@ export function BottleStudio3D({
         finish={studioFinish}
         size={studioSize}
         engravingText={studioEngraving}
-        engravingFont={engravingFont}
+        engravingFont={studioEngravingFont}
         showBoot={showBoot}
         exportingGlb={exportingGlb}
         onClose={() => setArModalOpen(false)}

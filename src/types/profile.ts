@@ -156,6 +156,8 @@ export interface OrderRecord {
   deliveryPhotoDataUrl?: string;
   deliveryPhotoDataUrls?: string[];
   entrancePin?: { lat: number; lng: number };
+  scheduledDropOffSlot?: string;
+  scheduledDropOffSpot?: string;
 }
 
 export interface ProductReview {

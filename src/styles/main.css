@@ -29175,3 +29175,682 @@ h4 {
 
 
 
+
+/* ============================================================================
+   WATERHOLIC FEATURE SUITE:
+   1. Proof-of-Delivery Timeline & Handoff PIN Card (.order-pod-*)
+   2. 3D Studio Laser Engraving Controls & Save Colorway (.studio3d-engraving-*)
+   3. Scheduled Campus Drop-Off Slot Picker & Gift Card Preview (.checkout-slot-*)
+   4. Saved Custom Colorways & Restock Alerts (.saved-colorways-*, .restock-alerts-*)
+   5. Interactive Daily Hydration Logger & ml/oz Toggle (.challenges-daily-bar, .challenges-unit-*)
+   ============================================================================ */
+
+/* 1. Proof-of-Delivery Timeline & Handoff PIN */
+.order-pod-card {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--surface-elevated, rgba(15, 23, 42, 0.04));
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.22));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.order-pod-card.is-delivered {
+  border-color: rgba(16, 185, 129, 0.35);
+  background: linear-gradient(
+    180deg,
+    rgba(16, 185, 129, 0.06) 0%,
+    var(--surface-elevated, rgba(15, 23, 42, 0.02)) 100%
+  );
+}
+
+.order-pod-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.order-pod-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.order-pod-head-left strong {
+  display: block;
+  font-size: 0.88rem;
+  color: var(--text-primary);
+}
+
+.order-pod-head-left span {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.order-pod-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(14, 165, 233, 0.14);
+  color: var(--accent, #0284c7);
+  flex-shrink: 0;
+}
+
+.order-pod-card.is-delivered .order-pod-icon {
+  background: rgba(16, 185, 129, 0.16);
+  color: #10b981;
+}
+
+.order-pod-pin-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 10px;
+  background: rgba(14, 165, 233, 0.1);
+  border: 1px solid rgba(14, 165, 233, 0.28);
+}
+
+.order-pod-pin-label {
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+}
+
+.order-pod-pin-badge strong {
+  font-size: 0.96rem;
+  letter-spacing: 0.12em;
+  color: var(--text-primary);
+}
+
+.order-pod-milestones {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 520px) {
+  .order-pod-milestones {
+    grid-template-columns: 1fr;
+  }
+}
+
+.order-pod-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface, rgba(255, 255, 255, 0.03));
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.14));
+}
+
+.order-pod-step-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.order-pod-step.is-done .order-pod-step-dot {
+  background: #10b981;
+  color: #ffffff;
+}
+
+.order-pod-step-copy strong {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--text-primary);
+}
+
+.order-pod-step-copy span {
+  display: block;
+  font-size: 0.71rem;
+  color: var(--text-secondary);
+}
+
+.order-pod-photo-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(14, 165, 233, 0.06);
+  border: 1px solid rgba(14, 165, 233, 0.18);
+}
+
+.order-pod-photo-thumb {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  cursor: pointer;
+  flex-shrink: 0;
+  background: transparent;
+}
+
+.order-pod-photo-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.order-pod-photo-copy strong {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--text-primary);
+}
+
+.order-pod-photo-copy span {
+  display: block;
+  font-size: 0.71rem;
+  color: var(--text-secondary);
+}
+
+.order-pod-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.order-pod-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.order-pod-action-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent, #0284c7);
+}
+
+.order-pod-action-btn.is-primary {
+  background: var(--accent, #0284c7);
+  border-color: var(--accent, #0284c7);
+  color: #ffffff;
+}
+
+.order-pod-action-btn.is-reported {
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.order-pod-issue-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.18));
+}
+
+.order-pod-issue-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.order-pod-issue-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.order-pod-issue-chip.is-active {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #f59e0b;
+}
+
+.order-pod-issue-input {
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
+  background: var(--surface, rgba(255, 255, 255, 0.04));
+  color: var(--text-primary);
+  font-size: 0.78rem;
+}
+
+.order-pod-issue-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.order-pod-issue-cancel,
+.order-pod-issue-submit {
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.order-pod-issue-cancel {
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.25));
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.order-pod-issue-submit {
+  border: none;
+  background: var(--accent, #0284c7);
+  color: #ffffff;
+}
+
+/* 2. 3D Studio Laser Engraving Controls & Save Colorway */
+.studio3d-engraving-group {
+  min-width: 185px;
+}
+
+.studio3d-engraving-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.studio3d-engraving-count {
+  font-size: 0.65rem;
+  color: var(--text-secondary);
+}
+
+.studio3d-engraving-input-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.studio3d-engraving-input[data-font='serif'] {
+  font-family: Georgia, 'Times New Roman', serif;
+  letter-spacing: 0.05em;
+}
+
+.studio3d-engraving-input[data-font='mono'] {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.08em;
+}
+
+.studio3d-engraving-clear {
+  position: absolute;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(148, 163, 184, 0.24);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.studio3d-engraving-fonts,
+.studio3d-engraving-presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.studio3d-font-chip,
+.studio3d-preset-chip {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.studio3d-font-chip.is-serif {
+  font-family: Georgia, serif;
+}
+
+.studio3d-font-chip.is-mono {
+  font-family: ui-monospace, monospace;
+}
+
+.studio3d-font-chip.is-active,
+.studio3d-preset-chip.is-active {
+  background: rgba(14, 165, 233, 0.16);
+  border-color: rgba(14, 165, 233, 0.55);
+  color: var(--accent, #0284c7);
+}
+
+.studio3d-save-cw-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* 3. Scheduled Campus Drop-Off Picker & Gift Card Preview */
+.checkout-slot-section {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(14, 165, 233, 0.05);
+  border: 1px solid rgba(14, 165, 233, 0.18);
+  margin: 12px 0;
+}
+
+.checkout-slot-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.checkout-slot-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.checkout-slot-chip {
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.checkout-slot-chip.is-active {
+  background: var(--accent, #0284c7);
+  border-color: var(--accent, #0284c7);
+  color: #ffffff;
+}
+
+.checkout-spot-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.checkout-spot-chip {
+  padding: 4px 9px;
+  border-radius: 8px;
+  font-size: 0.69rem;
+  font-weight: 600;
+  border: 1px dashed rgba(148, 163, 184, 0.35);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.checkout-spot-chip.is-active {
+  border-style: solid;
+  border-color: rgba(14, 165, 233, 0.55);
+  color: var(--accent, #0284c7);
+  background: rgba(14, 165, 233, 0.12);
+}
+
+.checkout-gift-card-preview {
+  position: relative;
+  padding: 12px 14px 12px 18px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(236, 72, 153, 0.28);
+  background: linear-gradient(
+    135deg,
+    rgba(236, 72, 153, 0.08) 0%,
+    rgba(14, 165, 233, 0.06) 100%
+  );
+}
+
+.checkout-gift-card-ribbon {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: linear-gradient(180deg, #ec4899, #0ea5e9);
+}
+
+/* 4. Saved Custom Colorways & Restock Alerts */
+.saved-colorways-card,
+.restock-alerts-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.saved-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.saved-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.86rem;
+  color: var(--text-primary);
+}
+
+.saved-section-link {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--accent, #0284c7);
+  text-decoration: none;
+}
+
+.saved-section-empty {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.saved-colorways-list,
+.restock-alerts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.saved-colorway-row,
+.restock-alert-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.2));
+  background: rgba(148, 163, 184, 0.04);
+}
+
+.saved-colorway-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+  flex-shrink: 0;
+}
+
+.saved-colorway-info,
+.restock-alert-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.saved-colorway-info strong,
+.restock-alert-info strong {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.saved-colorway-info span,
+.restock-alert-info span {
+  display: block;
+  font-size: 0.71rem;
+  color: var(--text-secondary);
+}
+
+.saved-colorway-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.saved-colorway-bag-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: none;
+  background: var(--accent, #0284c7);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.saved-colorway-del-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.25));
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.saved-colorway-del-btn:hover {
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.restock-alert-chip {
+  display: inline-block;
+  margin-bottom: 2px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: rgba(14, 165, 233, 0.14);
+  color: #0ea5e9;
+}
+
+.restock-alert-chip.is-price_drop {
+  background: rgba(16, 185, 129, 0.14);
+  color: #10b981;
+}
+
+.restock-alert-chip.is-limited_drop {
+  background: rgba(168, 85, 247, 0.14);
+  color: #a855f7;
+}
+
+/* 5. Hydration Logger Progress Bar & Unit Toggle */
+.challenges-daily-bar {
+  margin-top: 7px;
+  width: 100%;
+  max-width: 320px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+
+.challenges-daily-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0ea5e9, #38bdf8);
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.challenges-daily-bar-fill.is-goal-met {
+  background: linear-gradient(90deg, #10b981, #34d399);
+}
+
+.challenges-unit-toggle {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.challenges-unit-btn {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.challenges-unit-btn.is-active {
+  background: var(--accent, #0284c7);
+  color: #ffffff;
+}

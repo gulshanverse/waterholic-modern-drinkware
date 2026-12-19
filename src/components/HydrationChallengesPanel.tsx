@@ -284,6 +284,11 @@ export function HydrationChallengesPanel({
 }: HydrationChallengesPanelProps) {
   const { user, signInWithGoogle } = useAuth();
   const [subView, setSubView] = useState<'public' | 'private'>('public');
+  const [hydrationUnit, setHydrationUnit] = useState<'ml' | 'oz'>('ml');
+  const fmtVol = (ml: number) =>
+    hydrationUnit === 'oz'
+      ? `${(ml / 29.5735).toFixed(ml >= 500 ? 0 : 1)} oz`
+      : `${ml} ml`;
 
   // Public leaderboard state
   const [selectedPublicId, setSelectedPublicId] = useState<string>(
@@ -1017,28 +1022,67 @@ export function HydrationChallengesPanel({
               </span>
             </div>
             <p className="challenges-sync-sub tabular-nums">
-              Today&apos;s intake: <strong>{hydration.consumedMl} ml</strong> /{' '}
-              {profile.dailyGoalMl} ml ({myDailyPct}%), auto-synced across your
-              joined challenges
+              Today&apos;s intake:{' '}
+              <strong>{fmtVol(hydration.consumedMl)}</strong> /{' '}
+              {fmtVol(profile.dailyGoalMl)} ({myDailyPct}%) · auto-synced to
+              joined leaderboards
             </p>
+            <div
+              className="challenges-daily-bar"
+              role="progressbar"
+              aria-valuenow={Math.min(100, myDailyPct)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Daily hydration goal progress"
+            >
+              <div
+                className={`challenges-daily-bar-fill${myDailyPct >= 100 ? ' is-goal-met' : ''}`}
+                style={{ width: `${Math.min(100, myDailyPct)}%` }}
+              />
+            </div>
           </div>
         </div>
 
         <div className="challenges-sync-actions">
-          <button
-            type="button"
-            className="hydration-add-btn"
-            onClick={() => void handleQuickLogAndSync('Challenge Glass', 250)}
+          <div
+            className="challenges-unit-toggle"
+            role="group"
+            aria-label="Hydration display unit"
           >
-            +250 ml
-          </button>
-          <button
-            type="button"
-            className="hydration-add-btn"
-            onClick={() => void handleQuickLogAndSync('Campus Bottle Refill', 500)}
-          >
-            +500 ml Refill
-          </button>
+            <button
+              type="button"
+              className={`challenges-unit-btn${hydrationUnit === 'ml' ? ' is-active' : ''}`}
+              onClick={() => setHydrationUnit('ml')}
+            >
+              ml
+            </button>
+            <button
+              type="button"
+              className={`challenges-unit-btn${hydrationUnit === 'oz' ? ' is-active' : ''}`}
+              onClick={() => setHydrationUnit('oz')}
+            >
+              oz
+            </button>
+          </div>
+          {(
+            [
+              { ml: 250, label: 'Challenge Glass' },
+              { ml: 500, label: 'Campus Bottle Refill' },
+              { ml: 750, label: 'Wide-Mouth Flask' },
+              { ml: 1000, label: '1L Hydro Jug' },
+            ] as const
+          ).map((preset) => (
+            <button
+              key={preset.ml}
+              type="button"
+              className="hydration-add-btn"
+              onClick={() =>
+                void handleQuickLogAndSync(preset.label, preset.ml)
+              }
+            >
+              +{fmtVol(preset.ml)}
+            </button>
+          ))}
           {!user && (
             <button
               type="button"

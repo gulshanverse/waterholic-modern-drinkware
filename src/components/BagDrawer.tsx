@@ -9,11 +9,13 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardList,
+  Clock,
   CreditCard,
   Download,
   Gift,
   Loader2,
   Lock,
+  MapPin,
   QrCode,
   RotateCcw,
   ShieldCheck,
@@ -245,6 +247,10 @@ export function BagDrawer({
   const [deliverySpeed, setDeliverySpeed] = useState<'standard' | 'priority'>(
     'standard'
   );
+  const [scheduledDropOffSlot, setScheduledDropOffSlot] =
+    useState<string>('Anytime Today');
+  const [scheduledDropOffSpot, setScheduledDropOffSpot] =
+    useState<string>('Dorm Lobby');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>(
     currency.currencyCode === 'INR' ? 'upi' : 'card'
   );
@@ -924,6 +930,8 @@ export function BagDrawer({
         paymentSummary: payload.paymentSummary,
         transactionId: payload.transactionId,
         deliverySpeed,
+        scheduledDropOffSlot,
+        scheduledDropOffSpot,
         items: normalizedItems,
         subtotal: payload.totals.subtotal,
         discountAmount: payload.totals.discountAmount,
@@ -1241,6 +1249,19 @@ export function BagDrawer({
                 })}
               </div>
 
+              {confirmedOrder.scheduledDropOffSlot && (
+                <div className="receipt-gift-note">
+                  <Clock size={15} aria-hidden="true" />
+                  <span>
+                    Drop-off window:{' '}
+                    <strong>{confirmedOrder.scheduledDropOffSlot}</strong>
+                    {confirmedOrder.scheduledDropOffSpot
+                      ? ` · ${confirmedOrder.scheduledDropOffSpot}`
+                      : ''}
+                  </span>
+                </div>
+              )}
+
               {confirmedGiftCount > 0 && (
                 <div className="receipt-gift-note">
                   <Gift size={15} aria-hidden="true" />
@@ -1422,15 +1443,59 @@ export function BagDrawer({
                 </div>
               </div>
 
+              {/* Scheduled Campus / Dorm Drop-Off Window Picker */}
+              <div className="checkout-slot-section" data-testid="campus-dropoff-slot-picker">
+                <div className="checkout-slot-head">
+                  <Clock size={14} aria-hidden="true" />
+                  <span>Scheduled Campus / Dorm Drop-Off</span>
+                </div>
+                <div className="checkout-slot-chips" role="radiogroup" aria-label="Drop-off time window">
+                  {[
+                    'Anytime Today',
+                    'Morning · 9–11 AM',
+                    'Midday · 12–2 PM',
+                    'Afternoon · 3–5 PM',
+                    'Evening · 6–8 PM',
+                  ].map((slot) => (
+                    <button
+                      key={slot}
+                      type="button"
+                      role="radio"
+                      aria-checked={scheduledDropOffSlot === slot}
+                      className={`checkout-slot-chip${scheduledDropOffSlot === slot ? ' is-active' : ''}`}
+                      onClick={() => setScheduledDropOffSlot(slot)}
+                    >
+                      {slot}
+                    </button>
+                  ))}
+                </div>
+                <div className="checkout-spot-row" role="group" aria-label="Preferred campus drop-off spot">
+                  <MapPin size={12} aria-hidden="true" />
+                  {(['Dorm Lobby', 'Mailroom', 'Study Hall', 'Front Gate'] as const).map(
+                    (spot) => (
+                      <button
+                        key={spot}
+                        type="button"
+                        className={`checkout-spot-chip${scheduledDropOffSpot === spot ? ' is-active' : ''}`}
+                        onClick={() => setScheduledDropOffSpot(spot)}
+                      >
+                        {spot}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+
               {giftedItems.length > 0 && (
                 <div className="checkout-gift-summary">
                   <div className="checkout-gift-summary-head">
                     <Gift size={14} aria-hidden="true" />
-                    <span>Gift Notes & Wrapping ({giftedItems.length})</span>
+                    <span>Gift Notes &amp; Card Preview ({giftedItems.length})</span>
                   </div>
                   <div className="checkout-gift-list">
                     {giftedItems.map((item) => (
-                      <div key={item.key} className="checkout-gift-item">
+                      <div key={item.key} className="checkout-gift-card-preview">
+                        <div className="checkout-gift-card-ribbon" aria-hidden="true" />
                         <div className="checkout-gift-item-title">
                           <strong>{item.name}</strong>
                           {item.gift?.giftWrap && (
@@ -1513,6 +1578,12 @@ export function BagDrawer({
                   </span>
                   <span>
                     {shippingCost === 0 ? 'Free' : formatPrice(shippingCost)}
+                  </span>
+                </div>
+                <div className="summary-line">
+                  <span>Drop-Off Window</span>
+                  <span>
+                    {scheduledDropOffSlot} · {scheduledDropOffSpot}
                   </span>
                 </div>
                 <div className="summary-line summary-line-total tabular-nums">
