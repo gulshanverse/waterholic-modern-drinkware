@@ -25,9 +25,11 @@ import {
   Box,
   Check,
   ChevronDown,
+  Layers,
   Plus,
   ScanLine,
   Star,
+  X,
 } from 'lucide-react';
 import {
   triggerAddToBagHaptic,
@@ -41,6 +43,16 @@ import { useCurrency } from '../contexts/CurrencyContext';
 
 const SWIPE_UP_THRESHOLD = 44;
 const SWIPE_UP_MAX_PULL = 68;
+
+const MATERIAL_DOT_COLORS: Record<string, string> = {
+  '18/8 Stainless Steel': '#94a3b8',
+  'Borosilicate Glass': '#38bdf8',
+  'BPA-Free Silicone / TPU': '#f472b6',
+  'Ceramic / Stoneware': '#d6d3d1',
+  'Grade 1 Titanium': '#64748b',
+  'Hand-Hammered Copper': '#d97757',
+  'Natural Mineral / Botanical': '#34d399',
+};
 
 const CARD_HOVER_SPRING: Transition = {
   type: 'spring',
@@ -1066,9 +1078,35 @@ export function CatalogSection({
   const [recentQuickLogMl, setRecentQuickLogMl] = useState<number | null>(null);
   const [hydrationDockMinimized, setHydrationDockMinimized] =
     useState<boolean>(false);
+  const [materialQuickOpen, setMaterialQuickOpen] = useState<boolean>(false);
+  const materialQuickRef = useRef<HTMLDivElement | null>(null);
   const quickLogTimerRef = useRef<number | null>(null);
   const didMountFiltersRef = useRef<boolean>(false);
   const gridTopRef = useRef<HTMLDivElement | null>(null);
+
+  // Close material quick-filter dropdown on outside click or Escape key
+  useEffect(() => {
+    if (!materialQuickOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        materialQuickRef.current &&
+        !materialQuickRef.current.contains(e.target as Node)
+      ) {
+        setMaterialQuickOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMaterialQuickOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [materialQuickOpen]);
 
   useEffect(() => {
     return () => {
@@ -1150,6 +1188,34 @@ export function CatalogSection({
       setSelectedVariety('all');
     }
   }, [availableVarieties, selectedVariety]);
+
+  // Live product counts per material inside the active category / search / price pool
+  const materialCounts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const counts: Record<string, number> = { all: 0 };
+    for (const m of MATERIALS_LIST) {
+      counts[m] = 0;
+    }
+    for (const p of PRODUCTS) {
+      if (showSavedOnly && !savedIds.has(p.id)) continue;
+      if (selectedCategory !== 'all' && p.category !== selectedCategory) continue;
+      if (selectedVariety !== 'all' && p.variety !== selectedVariety) continue;
+      if (priceRange === 'under8' && p.price >= 8) continue;
+      if (priceRange === '8to14' && (p.price < 8 || p.price > 14)) continue;
+      if (priceRange === '14to24' && (p.price < 14 || p.price > 24)) continue;
+      if (priceRange === 'over24' && p.price <= 24) continue;
+      if (q) {
+        const catName = CATEGORY_MAP[p.category].name.toLowerCase();
+        const finishNames = p.finishes.map((f) => f.name).join(' ');
+        const haystack =
+          `${p.name} ${p.variety} ${p.material} ${p.capacity} ${p.highlightSpec} ${p.description} ${catName} ${p.sku} ${finishNames}`.toLowerCase();
+        if (!haystack.includes(q)) continue;
+      }
+      counts.all += 1;
+      counts[p.material] = (counts[p.material] ?? 0) + 1;
+    }
+    return counts;
+  }, [searchQuery, showSavedOnly, savedIds, selectedCategory, selectedVariety, priceRange]);
 
   // Filtered and sorted catalog
   const filteredProducts = useMemo(() => {
@@ -1628,6 +1694,153 @@ export function CatalogSection({
             </div>
           </div>
         )}
+
+        {/* Material Quick-Filter Dropdown Directly Above the Catalog Grid */}
+        <div
+          className="catalog-material-quick-bar"
+          data-testid="catalog-material-quick-bar"
+        >
+          <div className="catalog-material-quick-wrap" ref={materialQuickRef}>
+            <span className="catalog-material-quick-label">
+              <Layers size={14} aria-hidden="true" />
+              Material
+            </span>
+
+            <div className="catalog-material-quick-control">
+              <button
+                type="button"
+                className={`catalog-material-quick-trigger${selectedMaterial !== 'all' ? ' is-filtered' : ''}${materialQuickOpen ? ' is-open' : ''}`}
+                data-testid="catalog-material-quick-trigger"
+                aria-haspopup="listbox"
+                aria-expanded={materialQuickOpen}
+                aria-label={`Quick filter by material type, currently ${selectedMaterial === 'all' ? 'All Materials' : selectedMaterial}`}
+                onClick={() => {
+                  triggerMicroHapticTick();
+                  setMaterialQuickOpen((prev) => !prev);
+                }}
+              >
+                <span
+                  className="catalog-material-dot"
+                  style={{
+                    background:
+                      selectedMaterial === 'all'
+                        ? 'var(--accent, #0284c7)'
+                        : MATERIAL_DOT_COLORS[selectedMaterial] ?? '#94a3b8',
+                  }}
+                  aria-hidden="true"
+                />
+                <span className="catalog-material-trigger-text">
+                  {selectedMaterial === 'all' ? 'All Materials' : selectedMaterial}
+                </span>
+                <span className="catalog-material-count-pill tabular-nums">
+                  {materialCounts[selectedMaterial] ?? 0}
+                </span>
+                <ChevronDown
+                  size={15}
+                  className="catalog-material-trigger-chevron"
+                  aria-hidden="true"
+                />
+              </button>
+
+              {selectedMaterial !== 'all' && (
+                <button
+                  type="button"
+                  className="catalog-material-clear-btn"
+                  data-testid="catalog-material-quick-clear"
+                  aria-label="Clear material filter"
+                  title="Show all materials"
+                  onClick={() => {
+                    triggerMicroHapticTick();
+                    setSelectedMaterial('all');
+                    setMaterialQuickOpen(false);
+                  }}
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            {materialQuickOpen && (
+              <div
+                className="catalog-material-menu"
+                role="listbox"
+                aria-label="Material types"
+                data-testid="catalog-material-quick-menu"
+              >
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={selectedMaterial === 'all'}
+                  className={`catalog-material-option${selectedMaterial === 'all' ? ' is-selected' : ''}`}
+                  onClick={() => {
+                    triggerMicroHapticTick();
+                    setSelectedMaterial('all');
+                    setMaterialQuickOpen(false);
+                  }}
+                >
+                  <span
+                    className="catalog-material-dot"
+                    style={{ background: 'var(--accent, #0284c7)' }}
+                    aria-hidden="true"
+                  />
+                  <span className="catalog-material-option-label">All Materials</span>
+                  <span className="catalog-material-option-count tabular-nums">
+                    {materialCounts.all}
+                  </span>
+                  {selectedMaterial === 'all' && (
+                    <Check size={14} className="catalog-material-option-check" aria-hidden="true" />
+                  )}
+                </button>
+
+                {MATERIALS_LIST.map((material) => {
+                  const isSelected = selectedMaterial === material;
+                  const count = materialCounts[material] ?? 0;
+                  return (
+                    <button
+                      key={material}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      disabled={count === 0 && !isSelected}
+                      className={`catalog-material-option${isSelected ? ' is-selected' : ''}${count === 0 && !isSelected ? ' is-empty' : ''}`}
+                      onClick={() => {
+                        triggerMicroHapticTick();
+                        setSelectedMaterial(material);
+                        setMaterialQuickOpen(false);
+                      }}
+                    >
+                      <span
+                        className="catalog-material-dot"
+                        style={{
+                          background: MATERIAL_DOT_COLORS[material] ?? '#94a3b8',
+                        }}
+                        aria-hidden="true"
+                      />
+                      <span className="catalog-material-option-label">{material}</span>
+                      <span className="catalog-material-option-count tabular-nums">
+                        {count}
+                      </span>
+                      {isSelected && (
+                        <Check
+                          size={14}
+                          className="catalog-material-option-check"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {selectedMaterial !== 'all' && (
+            <span className="catalog-material-active-hint tabular-nums">
+              Showing {filteredProducts.length} {selectedMaterial} item
+              {filteredProducts.length === 1 ? '' : 's'}
+            </span>
+          )}
+        </div>
 
         {/* Product Grid, Shimmer Skeleton, or Empty State */}
         {isLoading || initialHydrating || transitionLoading ? (
