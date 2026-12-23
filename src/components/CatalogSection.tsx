@@ -107,6 +107,29 @@ const CARD_VARIANTS: Variants = {
   },
 };
 
+const MATERIAL_FILTER_CARD_VARIANTS: Variants = {
+  hidden: {
+    opacity: 0,
+    scale: 0.93,
+    y: 12,
+  },
+  visible: (index: number) => ({
+    opacity: 1,
+    scale: 1,
+    y: 0,
+    transition: {
+      duration: 0.34,
+      ease: [0.22, 1, 0.36, 1],
+      delay: Math.min(index, 11) * 0.04,
+    },
+  }),
+  hover: {
+    y: -6,
+    scale: 1.012,
+    transition: CARD_HOVER_SPRING,
+  },
+};
+
 const MEDIA_VARIANTS: Variants = {
   hidden: { scale: 1, y: 0 },
   visible: {
@@ -244,6 +267,7 @@ function ProductCard({
   onQuickView,
   onAddToBag,
   onArPreview,
+  animateOnMount = false,
 }: {
   product: Product;
   index: number;
@@ -254,6 +278,7 @@ function ProductCard({
   onQuickView: (product: Product, finishId: string) => void;
   onAddToBag: (payload: AddToBagPayload) => void;
   onArPreview?: (product: Product, finishId: string) => void;
+  animateOnMount?: boolean;
 }) {
   const { inventoryMap } = useAuth();
   const { formatPrice } = useCurrency();
@@ -561,11 +586,15 @@ function ProductCard({
     <motion.article
       className="product-card"
       custom={index}
-      variants={CARD_VARIANTS}
+      variants={animateOnMount ? MATERIAL_FILTER_CARD_VARIANTS : CARD_VARIANTS}
       initial="hidden"
-      whileInView="visible"
+      {...(animateOnMount
+        ? { animate: 'visible' }
+        : {
+            whileInView: 'visible',
+            viewport: { once: true, amount: 0.08 },
+          })}
       whileHover="hover"
-      viewport={{ once: true, amount: 0.08 }}
     >
       <div
         ref={mediaRef}
@@ -1079,10 +1108,22 @@ export function CatalogSection({
   const [hydrationDockMinimized, setHydrationDockMinimized] =
     useState<boolean>(false);
   const [materialQuickOpen, setMaterialQuickOpen] = useState<boolean>(false);
+  const [materialChangeCount, setMaterialChangeCount] = useState<number>(0);
+  const [badgePulseKey, setBadgePulseKey] = useState<number>(0);
+  const prevMaterialRef = useRef<string>(selectedMaterial);
   const materialQuickRef = useRef<HTMLDivElement | null>(null);
   const quickLogTimerRef = useRef<number | null>(null);
   const didMountFiltersRef = useRef<boolean>(false);
+  const prevLoadingStateRef = useRef<boolean>(isLoading || initialHydrating || transitionLoading);
+  const prevBadgeCountSigRef = useRef<string | null>(null);
   const gridTopRef = useRef<HTMLDivElement | null>(null);
+
+  // Trigger a smooth staggered fade + scale wave whenever the material filter changes
+  useEffect(() => {
+    if (prevMaterialRef.current === selectedMaterial) return;
+    prevMaterialRef.current = selectedMaterial;
+    setMaterialChangeCount((n) => n + 1);
+  }, [selectedMaterial]);
 
   // Close material quick-filter dropdown on outside click or Escape key
   useEffect(() => {
@@ -1153,7 +1194,6 @@ export function CatalogSection({
   }, [
     selectedCategory,
     selectedVariety,
-    selectedMaterial,
     priceRange,
     sortBy,
     currentPage,
@@ -1216,6 +1256,37 @@ export function CatalogSection({
     }
     return counts;
   }, [searchQuery, showSavedOnly, savedIds, selectedCategory, selectedVariety, priceRange]);
+
+  const totalMaterialCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: PRODUCTS.length };
+    for (const p of PRODUCTS) {
+      counts[p.material] = (counts[p.material] ?? 0) + 1;
+    }
+    return counts;
+  }, []);
+
+  // Pulse material badge counts whenever filter updates, counts change, or products finish loading
+  const anyCatalogLoading = isLoading || initialHydrating || transitionLoading;
+  const badgeCountSignature = `${selectedMaterial}|${materialCounts.all}|${PRODUCTS.length}|${MATERIALS_LIST.map((m) => materialCounts[m] ?? 0).join(',')}`;
+  useEffect(() => {
+    const finishedLoading = prevLoadingStateRef.current && !anyCatalogLoading;
+    prevLoadingStateRef.current = anyCatalogLoading;
+
+    if (prevBadgeCountSigRef.current === null) {
+      prevBadgeCountSigRef.current = badgeCountSignature;
+      if (finishedLoading) {
+        setBadgePulseKey((k) => k + 1);
+      }
+      return;
+    }
+
+    const sigChanged = prevBadgeCountSigRef.current !== badgeCountSignature;
+    prevBadgeCountSigRef.current = badgeCountSignature;
+
+    if (sigChanged || finishedLoading) {
+      setBadgePulseKey((k) => k + 1);
+    }
+  }, [badgeCountSignature, anyCatalogLoading]);
 
   // Filtered and sorted catalog
   const filteredProducts = useMemo(() => {
@@ -1700,7 +1771,11 @@ export function CatalogSection({
           className="catalog-material-quick-bar"
           data-testid="catalog-material-quick-bar"
         >
-          <div className="catalog-material-quick-wrap" ref={materialQuickRef}>
+          <div
+            id="material-filter-dropdown"
+            className="catalog-material-quick-wrap"
+            ref={materialQuickRef}
+          >
             <span className="catalog-material-quick-label">
               <Layers size={14} aria-hidden="true" />
               Material
@@ -1732,7 +1807,10 @@ export function CatalogSection({
                 <span className="catalog-material-trigger-text">
                   {selectedMaterial === 'all' ? 'All Materials' : selectedMaterial}
                 </span>
-                <span className="catalog-material-count-pill tabular-nums">
+                <span
+                  key={`trigger-badge-${badgePulseKey}`}
+                  className={`catalog-material-count-pill tabular-nums${badgePulseKey > 0 ? ' is-pulsing' : ''}`}
+                >
                   {materialCounts[selectedMaterial] ?? 0}
                 </span>
                 <ChevronDown
@@ -1767,11 +1845,20 @@ export function CatalogSection({
                 aria-label="Material types"
                 data-testid="catalog-material-quick-menu"
               >
+                <div className="catalog-material-menu-head">
+                  <span>Material Types</span>
+                  <span className="catalog-material-menu-summary tabular-nums">
+                    {MATERIALS_LIST.filter((m) => (materialCounts[m] ?? 0) > 0).length} /{' '}
+                    {MATERIALS_LIST.length} available
+                  </span>
+                </div>
+
                 <button
                   type="button"
                   role="option"
                   aria-selected={selectedMaterial === 'all'}
                   className={`catalog-material-option${selectedMaterial === 'all' ? ' is-selected' : ''}`}
+                  style={{ '--mat-color': '#0284c7' } as React.CSSProperties}
                   onClick={() => {
                     triggerMicroHapticTick();
                     setSelectedMaterial('all');
@@ -1784,8 +1871,18 @@ export function CatalogSection({
                     aria-hidden="true"
                   />
                   <span className="catalog-material-option-label">All Materials</span>
-                  <span className="catalog-material-option-count tabular-nums">
+                  <span
+                    key={`badge-all-${badgePulseKey}`}
+                    className={`catalog-material-option-badge tabular-nums${selectedMaterial === 'all' ? ' is-selected' : ''}${badgePulseKey > 0 ? ' is-pulsing' : ''}`}
+                    data-testid="catalog-material-badge-all"
+                    aria-label={`${materialCounts.all} of ${totalMaterialCounts.all} items`}
+                  >
                     {materialCounts.all}
+                    {materialCounts.all < totalMaterialCounts.all && (
+                      <span className="catalog-material-badge-total">
+                        /{totalMaterialCounts.all}
+                      </span>
+                    )}
                   </span>
                   {selectedMaterial === 'all' && (
                     <Check size={14} className="catalog-material-option-check" aria-hidden="true" />
@@ -1795,6 +1892,9 @@ export function CatalogSection({
                 {MATERIALS_LIST.map((material) => {
                   const isSelected = selectedMaterial === material;
                   const count = materialCounts[material] ?? 0;
+                  const total = totalMaterialCounts[material] ?? 0;
+                  const dotColor = MATERIAL_DOT_COLORS[material] ?? '#94a3b8';
+                  const slug = material.toLowerCase().replace(/[^a-z0-9]+/g, '-');
                   return (
                     <button
                       key={material}
@@ -1803,6 +1903,7 @@ export function CatalogSection({
                       aria-selected={isSelected}
                       disabled={count === 0 && !isSelected}
                       className={`catalog-material-option${isSelected ? ' is-selected' : ''}${count === 0 && !isSelected ? ' is-empty' : ''}`}
+                      style={{ '--mat-color': dotColor } as React.CSSProperties}
                       onClick={() => {
                         triggerMicroHapticTick();
                         setSelectedMaterial(material);
@@ -1811,14 +1912,22 @@ export function CatalogSection({
                     >
                       <span
                         className="catalog-material-dot"
-                        style={{
-                          background: MATERIAL_DOT_COLORS[material] ?? '#94a3b8',
-                        }}
+                        style={{ background: dotColor }}
                         aria-hidden="true"
                       />
                       <span className="catalog-material-option-label">{material}</span>
-                      <span className="catalog-material-option-count tabular-nums">
+                      <span
+                        key={`badge-${slug}-${badgePulseKey}`}
+                        className={`catalog-material-option-badge tabular-nums${isSelected ? ' is-selected' : ''}${count === 0 ? ' is-zero' : ''}${badgePulseKey > 0 && count > 0 ? ' is-pulsing' : ''}`}
+                        data-testid={`catalog-material-badge-${slug}`}
+                        aria-label={`${count} matching ${material} items`}
+                      >
                         {count}
+                        {count > 0 && count < total && (
+                          <span className="catalog-material-badge-total">
+                            /{total}
+                          </span>
+                        )}
                       </span>
                       {isSelected && (
                         <Check
@@ -1864,10 +1973,13 @@ export function CatalogSection({
           </div>
         ) : (
           <MotionConfig reducedMotion="user">
-            <div className="catalog-grid">
+            <div
+              className="catalog-grid"
+              data-material-filter={selectedMaterial}
+            >
               {visibleProducts.map((product, index) => (
                 <ProductCard
-                  key={`${selectedCategory}-${safePage}-${sortBy}-${product.id}`}
+                  key={`${selectedCategory}-${selectedMaterial}-${materialChangeCount}-${safePage}-${sortBy}-${product.id}`}
                   product={product}
                   index={index}
                   isSaved={savedIds.has(product.id)}
@@ -1877,6 +1989,7 @@ export function CatalogSection({
                   onQuickView={onQuickView}
                   onAddToBag={onAddToBag}
                   onArPreview={onArPreviewProduct}
+                  animateOnMount={materialChangeCount > 0}
                 />
               ))}
             </div>
