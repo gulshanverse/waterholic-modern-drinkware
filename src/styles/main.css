@@ -30156,11 +30156,263 @@ h4 {
   will-change: transform, box-shadow;
 }
 
+/* Detailed Stock Breakdown Tooltip on Badge Hover inside #material-filter-dropdown */
+#material-filter-dropdown .catalog-material-badge-tooltip-host {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+#material-filter-dropdown .catalog-material-stock-tooltip {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: -26px;
+  z-index: 60;
+  width: 296px;
+  max-width: min(312px, 86vw);
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--surface-solid, var(--bg-elevated, #0f172a));
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.3));
+  box-shadow: 0 20px 46px rgba(0, 0, 0, 0.36);
+  text-align: left;
+  cursor: default;
+  animation: matStockTooltipIn 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme='light'] #material-filter-dropdown .catalog-material-stock-tooltip {
+  background: #ffffff;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
+}
+
+@keyframes matStockTooltipIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.mat-stock-tt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.mat-stock-tt-title {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-primary);
+}
+
+.mat-stock-tt-total {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  background: rgba(14, 165, 233, 0.14);
+  color: var(--accent, #0284c7);
+}
+
+.mat-stock-tt-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.16));
+}
+
+.mat-stock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 650;
+}
+
+.mat-stock-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.mat-stock-pill.is-in {
+  background: rgba(16, 185, 129, 0.14);
+  color: #10b981;
+}
+
+.mat-stock-pill.is-in i {
+  background: #10b981;
+}
+
+.mat-stock-pill.is-low {
+  background: rgba(245, 158, 11, 0.14);
+  color: #f59e0b;
+}
+
+.mat-stock-pill.is-low i {
+  background: #f59e0b;
+}
+
+.mat-stock-pill.is-out {
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
+}
+
+.mat-stock-pill.is-out i {
+  background: #ef4444;
+}
+
+.mat-stock-tt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mat-stock-tt-row {
+  padding: 4px 6px;
+  border-radius: 8px;
+  transition: background 0.14s ease;
+}
+
+.mat-stock-tt-row.is-active {
+  background: rgba(14, 165, 233, 0.1);
+}
+
+.mat-stock-tt-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 0.72rem;
+}
+
+.mat-stock-tt-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-primary);
+  font-weight: 550;
+}
+
+.mat-stock-tt-name > span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mat-stock-tt-counts {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.mat-stock-tt-counts .is-in {
+  color: #10b981;
+}
+
+.mat-stock-tt-counts .is-low {
+  color: #f59e0b;
+}
+
+.mat-stock-tt-counts .is-out {
+  color: #ef4444;
+}
+
+.mat-stock-tt-bar {
+  display: flex;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.16);
+}
+
+.mat-stock-tt-seg.is-in {
+  background: #10b981;
+}
+
+.mat-stock-tt-seg.is-low {
+  background: #f59e0b;
+}
+
+.mat-stock-tt-seg.is-out {
+  background: #ef4444;
+}
+
+#material-filter-dropdown .catalog-material-sound-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.24));
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+
+#material-filter-dropdown .catalog-material-sound-btn.is-on {
+  color: var(--accent, #0284c7);
+  border-color: rgba(14, 165, 233, 0.34);
+  background: rgba(14, 165, 233, 0.08);
+}
+
+#material-filter-dropdown .catalog-material-sound-btn:hover {
+  border-color: var(--accent, #0284c7);
+}
+
+@keyframes matChimePing {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.45);
+  }
+  45% {
+    transform: scale(1.12);
+    box-shadow: 0 0 0 5px rgba(14, 165, 233, 0);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(14, 165, 233, 0);
+  }
+}
+
+#material-filter-dropdown .catalog-material-sound-btn.is-chiming {
+  animation: matChimePing 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (max-width: 560px) {
+  #material-filter-dropdown .catalog-material-stock-tooltip {
+    right: -46px;
+    width: min(286px, 88vw);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .catalog-material-menu,
   .catalog-material-trigger-chevron,
   #material-filter-dropdown .catalog-material-count-pill.is-pulsing,
-  #material-filter-dropdown .catalog-material-option-badge.is-pulsing {
+  #material-filter-dropdown .catalog-material-option-badge.is-pulsing,
+  #material-filter-dropdown .catalog-material-stock-tooltip,
+  #material-filter-dropdown .catalog-material-sound-btn.is-chiming {
     animation: none;
     transition: none;
   }

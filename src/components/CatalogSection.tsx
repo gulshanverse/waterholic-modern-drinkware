@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AnimatePresence,
   motion,
@@ -29,6 +29,8 @@ import {
   Plus,
   ScanLine,
   Star,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -1110,6 +1112,21 @@ export function CatalogSection({
   const [materialQuickOpen, setMaterialQuickOpen] = useState<boolean>(false);
   const [materialChangeCount, setMaterialChangeCount] = useState<number>(0);
   const [badgePulseKey, setBadgePulseKey] = useState<number>(0);
+  const [stockTooltipOpen, setStockTooltipOpen] = useState<boolean>(false);
+  const [tooltipAudioEnabled, setTooltipAudioEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      return window.localStorage.getItem('wh_material_badge_sound_v1') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const [tooltipChiming, setTooltipChiming] = useState<boolean>(false);
+  const stockTooltipTimerRef = useRef<number | null>(null);
+  const chimeAnimTimerRef = useRef<number | null>(null);
+  const materialAudioCtxRef = useRef<AudioContext | null>(null);
+  const lastChimeAtRef = useRef<number>(0);
+  const prevTooltipStockSigRef = useRef<string | null>(null);
   const prevMaterialRef = useRef<string>(selectedMaterial);
   const materialQuickRef = useRef<HTMLDivElement | null>(null);
   const quickLogTimerRef = useRef<number | null>(null);
@@ -1117,6 +1134,80 @@ export function CatalogSection({
   const prevLoadingStateRef = useRef<boolean>(isLoading || initialHydrating || transitionLoading);
   const prevBadgeCountSigRef = useRef<string | null>(null);
   const gridTopRef = useRef<HTMLDivElement | null>(null);
+
+  const playMaterialTooltipChime = useCallback(
+    (force = false) => {
+      if (!force && !tooltipAudioEnabled) return;
+      if (typeof window === 'undefined') return;
+
+      const nowMs = performance.now();
+      if (!force && nowMs - lastChimeAtRef.current < 180) return;
+      lastChimeAtRef.current = nowMs;
+
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext;
+        if (!AudioCtx) return;
+
+        let ctx = materialAudioCtxRef.current;
+        if (!ctx || ctx.state === 'closed') {
+          ctx = new AudioCtx();
+          materialAudioCtxRef.current = ctx;
+        }
+        if (ctx.state === 'suspended') {
+          void ctx.resume().catch(() => {});
+        }
+        if (ctx.state !== 'running' && !force) return;
+
+        const t0 = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const overtone = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const overtoneGain = ctx.createGain();
+
+        // Subtle crystalline water-glass chime (B5 -> E6 lift)
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(987.77, t0);
+        osc.frequency.exponentialRampToValueAtTime(1318.51, t0 + 0.085);
+
+        overtone.type = 'triangle';
+        overtone.frequency.setValueAtTime(1975.53, t0);
+        overtone.frequency.exponentialRampToValueAtTime(2637.02, t0 + 0.07);
+
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.exponentialRampToValueAtTime(0.032, t0 + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
+
+        overtoneGain.gain.setValueAtTime(0.0001, t0);
+        overtoneGain.gain.exponentialRampToValueAtTime(0.009, t0 + 0.006);
+        overtoneGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.09);
+
+        osc.connect(gain);
+        overtone.connect(overtoneGain);
+        overtoneGain.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(t0);
+        overtone.start(t0);
+        osc.stop(t0 + 0.16);
+        overtone.stop(t0 + 0.11);
+
+        setTooltipChiming(true);
+        if (chimeAnimTimerRef.current !== null) {
+          window.clearTimeout(chimeAnimTimerRef.current);
+        }
+        chimeAnimTimerRef.current = window.setTimeout(() => {
+          setTooltipChiming(false);
+          chimeAnimTimerRef.current = null;
+        }, 320);
+      } catch {
+        // Ignore audio errors on restricted environments
+      }
+    },
+    [tooltipAudioEnabled]
+  );
 
   // Trigger a smooth staggered fade + scale wave whenever the material filter changes
   useEffect(() => {
@@ -1153,6 +1244,15 @@ export function CatalogSection({
     return () => {
       if (quickLogTimerRef.current !== null) {
         window.clearTimeout(quickLogTimerRef.current);
+      }
+      if (stockTooltipTimerRef.current !== null) {
+        window.clearTimeout(stockTooltipTimerRef.current);
+      }
+      if (chimeAnimTimerRef.current !== null) {
+        window.clearTimeout(chimeAnimTimerRef.current);
+      }
+      if (materialAudioCtxRef.current && materialAudioCtxRef.current.state !== 'closed') {
+        void materialAudioCtxRef.current.close().catch(() => {});
       }
     };
   }, []);
@@ -1265,6 +1365,75 @@ export function CatalogSection({
     return counts;
   }, []);
 
+  // Exact live stock-level breakdown per material category (using Firestore inventory overrides when set)
+  const materialStockBreakdown = useMemo(() => {
+    interface StockBucket {
+      total: number;
+      inStock: number;
+      lowStock: number;
+      outOfStock: number;
+      trackedUnits: number;
+      hasTrackedUnits: boolean;
+    }
+    const makeBucket = (): StockBucket => ({
+      total: 0,
+      inStock: 0,
+      lowStock: 0,
+      outOfStock: 0,
+      trackedUnits: 0,
+      hasTrackedUnits: false,
+    });
+    const map: Record<string, StockBucket> = { all: makeBucket() };
+    for (const m of MATERIALS_LIST) {
+      map[m] = makeBucket();
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    for (const p of PRODUCTS) {
+      if (showSavedOnly && !savedIds.has(p.id)) continue;
+      if (selectedCategory !== 'all' && p.category !== selectedCategory) continue;
+      if (selectedVariety !== 'all' && p.variety !== selectedVariety) continue;
+      if (priceRange === 'under8' && p.price >= 8) continue;
+      if (priceRange === '8to14' && (p.price < 8 || p.price > 14)) continue;
+      if (priceRange === '14to24' && (p.price < 14 || p.price > 24)) continue;
+      if (priceRange === 'over24' && p.price <= 24) continue;
+      if (q) {
+        const catName = CATEGORY_MAP[p.category].name.toLowerCase();
+        const finishNames = p.finishes.map((f) => f.name).join(' ');
+        const haystack =
+          `${p.name} ${p.variety} ${p.material} ${p.capacity} ${p.highlightSpec} ${p.description} ${catName} ${p.sku} ${finishNames}`.toLowerCase();
+        if (!haystack.includes(q)) continue;
+      }
+
+      const inv = inventoryMap[p.id];
+      const status = inv?.stockStatus ?? 'in_stock';
+      const targets = [map.all, map[p.material] ?? (map[p.material] = makeBucket())];
+      for (const bucket of targets) {
+        bucket.total += 1;
+        if (status === 'out_of_stock') {
+          bucket.outOfStock += 1;
+        } else if (status === 'low_stock') {
+          bucket.lowStock += 1;
+        } else {
+          bucket.inStock += 1;
+        }
+        if (typeof inv?.stockCount === 'number') {
+          bucket.trackedUnits += inv.stockCount;
+          bucket.hasTrackedUnits = true;
+        }
+      }
+    }
+    return map;
+  }, [
+    searchQuery,
+    showSavedOnly,
+    savedIds,
+    selectedCategory,
+    selectedVariety,
+    priceRange,
+    inventoryMap,
+  ]);
+
   // Pulse material badge counts whenever filter updates, counts change, or products finish loading
   const anyCatalogLoading = isLoading || initialHydrating || transitionLoading;
   const badgeCountSignature = `${selectedMaterial}|${materialCounts.all}|${PRODUCTS.length}|${MATERIALS_LIST.map((m) => materialCounts[m] ?? 0).join(',')}`;
@@ -1287,6 +1456,24 @@ export function CatalogSection({
       setBadgePulseKey((k) => k + 1);
     }
   }, [badgeCountSignature, anyCatalogLoading]);
+
+  // Play a subtle Web Audio chime whenever the stock-level tooltip recalculates or updates
+  const tooltipStockSignature = `${selectedMaterial}|${MATERIALS_LIST.map((m) => {
+    const b = materialStockBreakdown[m];
+    return b
+      ? `${b.total}:${b.inStock}:${b.lowStock}:${b.outOfStock}:${b.trackedUnits}`
+      : '0';
+  }).join('|')}`;
+  useEffect(() => {
+    if (prevTooltipStockSigRef.current === null) {
+      prevTooltipStockSigRef.current = tooltipStockSignature;
+      return;
+    }
+    if (prevTooltipStockSigRef.current !== tooltipStockSignature) {
+      prevTooltipStockSigRef.current = tooltipStockSignature;
+      playMaterialTooltipChime();
+    }
+  }, [tooltipStockSignature, playMaterialTooltipChime]);
 
   // Filtered and sorted catalog
   const filteredProducts = useMemo(() => {
@@ -1808,10 +1995,158 @@ export function CatalogSection({
                   {selectedMaterial === 'all' ? 'All Materials' : selectedMaterial}
                 </span>
                 <span
-                  key={`trigger-badge-${badgePulseKey}`}
-                  className={`catalog-material-count-pill tabular-nums${badgePulseKey > 0 ? ' is-pulsing' : ''}`}
+                  className="catalog-material-badge-tooltip-host"
+                  onMouseEnter={() => {
+                    if (stockTooltipTimerRef.current !== null) {
+                      window.clearTimeout(stockTooltipTimerRef.current);
+                      stockTooltipTimerRef.current = null;
+                    }
+                    if (!materialQuickOpen) setStockTooltipOpen(true);
+                  }}
+                  onMouseLeave={() => {
+                    stockTooltipTimerRef.current = window.setTimeout(() => {
+                      setStockTooltipOpen(false);
+                      stockTooltipTimerRef.current = null;
+                    }, 120);
+                  }}
+                  onFocus={() => {
+                    if (!materialQuickOpen) setStockTooltipOpen(true);
+                  }}
+                  onBlur={() => setStockTooltipOpen(false)}
                 >
-                  {materialCounts[selectedMaterial] ?? 0}
+                  <span
+                    key={`trigger-badge-${badgePulseKey}`}
+                    className={`catalog-material-count-pill tabular-nums${badgePulseKey > 0 ? ' is-pulsing' : ''}`}
+                    aria-describedby={
+                      stockTooltipOpen && !materialQuickOpen
+                        ? 'material-stock-tooltip'
+                        : undefined
+                    }
+                    data-testid="material-filter-badge-count"
+                  >
+                    {materialCounts[selectedMaterial] ?? 0}
+                  </span>
+
+                  {stockTooltipOpen && !materialQuickOpen && (() => {
+                    const scopeBucket =
+                      materialStockBreakdown[selectedMaterial] ??
+                      materialStockBreakdown.all;
+                    return (
+                      <div
+                        id="material-stock-tooltip"
+                        role="tooltip"
+                        className="catalog-material-stock-tooltip"
+                        data-testid="material-stock-tooltip"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="mat-stock-tt-head">
+                          <span className="mat-stock-tt-title">
+                            Stock Levels by Material
+                          </span>
+                          <span className="mat-stock-tt-total tabular-nums">
+                            {scopeBucket.total} item
+                            {scopeBucket.total === 1 ? '' : 's'}
+                          </span>
+                        </div>
+
+                        <div className="mat-stock-tt-summary tabular-nums">
+                          <span className="mat-stock-pill is-in">
+                            <i aria-hidden="true" />
+                            {scopeBucket.inStock} in stock
+                          </span>
+                          {scopeBucket.lowStock > 0 && (
+                            <span className="mat-stock-pill is-low">
+                              <i aria-hidden="true" />
+                              {scopeBucket.lowStock} low
+                            </span>
+                          )}
+                          {scopeBucket.outOfStock > 0 && (
+                            <span className="mat-stock-pill is-out">
+                              <i aria-hidden="true" />
+                              {scopeBucket.outOfStock} out
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mat-stock-tt-list">
+                          {MATERIALS_LIST.map((material) => {
+                            const bucket = materialStockBreakdown[material];
+                            if (!bucket || bucket.total === 0) return null;
+                            const isActiveMat = selectedMaterial === material;
+                            const dotColor =
+                              MATERIAL_DOT_COLORS[material] ?? '#94a3b8';
+                            const inPct = Math.round(
+                              (bucket.inStock / bucket.total) * 100
+                            );
+                            const lowPct = Math.round(
+                              (bucket.lowStock / bucket.total) * 100
+                            );
+                            const outPct = Math.max(0, 100 - inPct - lowPct);
+                            return (
+                              <div
+                                key={material}
+                                className={`mat-stock-tt-row${isActiveMat ? ' is-active' : ''}`}
+                              >
+                                <div className="mat-stock-tt-row-top">
+                                  <span className="mat-stock-tt-name">
+                                    <span
+                                      className="catalog-material-dot"
+                                      style={{ background: dotColor }}
+                                      aria-hidden="true"
+                                    />
+                                    <span>{material}</span>
+                                  </span>
+                                  <span className="mat-stock-tt-counts tabular-nums">
+                                    <span className="is-in">
+                                      {bucket.inStock} in
+                                    </span>
+                                    {bucket.lowStock > 0 && (
+                                      <span className="is-low">
+                                        {bucket.lowStock} low
+                                      </span>
+                                    )}
+                                    {bucket.outOfStock > 0 && (
+                                      <span className="is-out">
+                                        {bucket.outOfStock} out
+                                      </span>
+                                    )}
+                                    {bucket.hasTrackedUnits && (
+                                      <span className="is-units">
+                                        ({bucket.trackedUnits}u)
+                                      </span>
+                                    )}
+                                  </span>
+                                </div>
+                                <div
+                                  className="mat-stock-tt-bar"
+                                  aria-hidden="true"
+                                >
+                                  {inPct > 0 && (
+                                    <span
+                                      className="mat-stock-tt-seg is-in"
+                                      style={{ width: `${inPct}%` }}
+                                    />
+                                  )}
+                                  {lowPct > 0 && (
+                                    <span
+                                      className="mat-stock-tt-seg is-low"
+                                      style={{ width: `${lowPct}%` }}
+                                    />
+                                  )}
+                                  {outPct > 0 && (
+                                    <span
+                                      className="mat-stock-tt-seg is-out"
+                                      style={{ width: `${outPct}%` }}
+                                    />
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </span>
                 <ChevronDown
                   size={15}
@@ -1836,6 +2171,44 @@ export function CatalogSection({
                   <X size={13} aria-hidden="true" />
                 </button>
               )}
+
+              <button
+                type="button"
+                className={`catalog-material-sound-btn${tooltipAudioEnabled ? ' is-on' : ''}${tooltipChiming ? ' is-chiming' : ''}`}
+                data-testid="material-tooltip-sound-toggle"
+                aria-pressed={tooltipAudioEnabled}
+                aria-label={
+                  tooltipAudioEnabled
+                    ? 'Mute material count chime'
+                    : 'Enable material count chime'
+                }
+                title={
+                  tooltipAudioEnabled
+                    ? 'Audio chime on count update (enabled)'
+                    : 'Audio chime muted — click to enable'
+                }
+                onClick={() => {
+                  const next = !tooltipAudioEnabled;
+                  setTooltipAudioEnabled(next);
+                  try {
+                    window.localStorage.setItem(
+                      'wh_material_badge_sound_v1',
+                      next ? 'on' : 'off'
+                    );
+                  } catch {
+                    // Ignore storage errors
+                  }
+                  if (next) {
+                    playMaterialTooltipChime(true);
+                  }
+                }}
+              >
+                {tooltipAudioEnabled ? (
+                  <Volume2 size={13} aria-hidden="true" />
+                ) : (
+                  <VolumeX size={13} aria-hidden="true" />
+                )}
+              </button>
             </div>
 
             {materialQuickOpen && (
