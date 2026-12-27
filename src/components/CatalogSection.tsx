@@ -28,7 +28,9 @@ import {
   Layers,
   Plus,
   ScanLine,
+  Search,
   Star,
+  Volume1,
   Volume2,
   VolumeX,
   X,
@@ -54,6 +56,32 @@ const MATERIAL_DOT_COLORS: Record<string, string> = {
   'Grade 1 Titanium': '#64748b',
   'Hand-Hammered Copper': '#d97757',
   'Natural Mineral / Botanical': '#34d399',
+};
+
+const MATERIAL_PRESET_CHIPS = [
+  { id: 'all', label: 'All', color: '#0284c7' },
+  { id: '18/8 Stainless Steel', label: 'Steel', color: '#94a3b8' },
+  { id: 'Grade 1 Titanium', label: 'Titanium', color: '#64748b' },
+  { id: 'Borosilicate Glass', label: 'Glass', color: '#38bdf8' },
+  { id: 'Ceramic / Stoneware', label: 'Ceramic', color: '#d6d3d1' },
+  { id: 'Hand-Hammered Copper', label: 'Copper', color: '#d97757' },
+] as const;
+
+type MaterialSoundProfile = 'chime' | 'click' | 'silent';
+
+const MATERIAL_SOUND_PROFILES: readonly MaterialSoundProfile[] = [
+  'chime',
+  'click',
+  'silent',
+] as const;
+
+const MATERIAL_SOUND_META: Record<
+  MaterialSoundProfile,
+  { label: string; nextHint: string }
+> = {
+  chime: { label: 'Soft Chime', nextHint: 'click to switch to Alpine Click' },
+  click: { label: 'Alpine Click', nextHint: 'click to switch to Silent' },
+  silent: { label: 'Silent', nextHint: 'click to switch to Soft Chime' },
 };
 
 const CARD_HOVER_SPRING: Transition = {
@@ -1110,17 +1138,23 @@ export function CatalogSection({
   const [hydrationDockMinimized, setHydrationDockMinimized] =
     useState<boolean>(false);
   const [materialQuickOpen, setMaterialQuickOpen] = useState<boolean>(false);
+  const [materialSearchQuery, setMaterialSearchQuery] = useState<string>('');
+  const materialSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [materialChangeCount, setMaterialChangeCount] = useState<number>(0);
   const [badgePulseKey, setBadgePulseKey] = useState<number>(0);
   const [stockTooltipOpen, setStockTooltipOpen] = useState<boolean>(false);
-  const [tooltipAudioEnabled, setTooltipAudioEnabled] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    try {
-      return window.localStorage.getItem('wh_material_badge_sound_v1') !== 'off';
-    } catch {
-      return true;
-    }
-  });
+  const [tooltipSoundProfile, setTooltipSoundProfile] =
+    useState<MaterialSoundProfile>(() => {
+      if (typeof window === 'undefined') return 'chime';
+      try {
+        const raw = window.localStorage.getItem('wh_material_badge_sound_v1');
+        if (raw === 'click') return 'click';
+        if (raw === 'off' || raw === 'silent') return 'silent';
+        return 'chime';
+      } catch {
+        return 'chime';
+      }
+    });
   const [tooltipChiming, setTooltipChiming] = useState<boolean>(false);
   const stockTooltipTimerRef = useRef<number | null>(null);
   const chimeAnimTimerRef = useRef<number | null>(null);
@@ -1136,8 +1170,9 @@ export function CatalogSection({
   const gridTopRef = useRef<HTMLDivElement | null>(null);
 
   const playMaterialTooltipChime = useCallback(
-    (force = false) => {
-      if (!force && !tooltipAudioEnabled) return;
+    (force = false, profileOverride?: MaterialSoundProfile) => {
+      const activeProfile = profileOverride ?? tooltipSoundProfile;
+      if (activeProfile === 'silent') return;
       if (typeof window === 'undefined') return;
 
       const nowMs = performance.now();
@@ -1162,37 +1197,72 @@ export function CatalogSection({
         if (ctx.state !== 'running' && !force) return;
 
         const t0 = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const overtone = ctx.createOscillator();
-        const gain = ctx.createGain();
-        const overtoneGain = ctx.createGain();
 
-        // Subtle crystalline water-glass chime (B5 -> E6 lift)
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(987.77, t0);
-        osc.frequency.exponentialRampToValueAtTime(1318.51, t0 + 0.085);
+        if (activeProfile === 'click') {
+          // Crisp alpine stone/ice click (short percussive triangle snap + dry tick)
+          const body = ctx.createOscillator();
+          const tick = ctx.createOscillator();
+          const bodyGain = ctx.createGain();
+          const tickGain = ctx.createGain();
 
-        overtone.type = 'triangle';
-        overtone.frequency.setValueAtTime(1975.53, t0);
-        overtone.frequency.exponentialRampToValueAtTime(2637.02, t0 + 0.07);
+          body.type = 'triangle';
+          body.frequency.setValueAtTime(1760, t0);
+          body.frequency.exponentialRampToValueAtTime(420, t0 + 0.024);
 
-        gain.gain.setValueAtTime(0.0001, t0);
-        gain.gain.exponentialRampToValueAtTime(0.032, t0 + 0.008);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
+          tick.type = 'sine';
+          tick.frequency.setValueAtTime(2800, t0);
+          tick.frequency.exponentialRampToValueAtTime(980, t0 + 0.012);
 
-        overtoneGain.gain.setValueAtTime(0.0001, t0);
-        overtoneGain.gain.exponentialRampToValueAtTime(0.009, t0 + 0.006);
-        overtoneGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.09);
+          bodyGain.gain.setValueAtTime(0.0001, t0);
+          bodyGain.gain.exponentialRampToValueAtTime(0.048, t0 + 0.002);
+          bodyGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.032);
 
-        osc.connect(gain);
-        overtone.connect(overtoneGain);
-        overtoneGain.connect(gain);
-        gain.connect(ctx.destination);
+          tickGain.gain.setValueAtTime(0.0001, t0);
+          tickGain.gain.exponentialRampToValueAtTime(0.022, t0 + 0.0015);
+          tickGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.016);
 
-        osc.start(t0);
-        overtone.start(t0);
-        osc.stop(t0 + 0.16);
-        overtone.stop(t0 + 0.11);
+          body.connect(bodyGain);
+          tick.connect(tickGain);
+          bodyGain.connect(ctx.destination);
+          tickGain.connect(ctx.destination);
+
+          body.start(t0);
+          tick.start(t0);
+          body.stop(t0 + 0.038);
+          tick.stop(t0 + 0.02);
+        } else {
+          // Subtle crystalline water-glass chime (B5 -> E6 lift)
+          const osc = ctx.createOscillator();
+          const overtone = ctx.createOscillator();
+          const gain = ctx.createGain();
+          const overtoneGain = ctx.createGain();
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(987.77, t0);
+          osc.frequency.exponentialRampToValueAtTime(1318.51, t0 + 0.085);
+
+          overtone.type = 'triangle';
+          overtone.frequency.setValueAtTime(1975.53, t0);
+          overtone.frequency.exponentialRampToValueAtTime(2637.02, t0 + 0.07);
+
+          gain.gain.setValueAtTime(0.0001, t0);
+          gain.gain.exponentialRampToValueAtTime(0.032, t0 + 0.008);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
+
+          overtoneGain.gain.setValueAtTime(0.0001, t0);
+          overtoneGain.gain.exponentialRampToValueAtTime(0.009, t0 + 0.006);
+          overtoneGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.09);
+
+          osc.connect(gain);
+          overtone.connect(overtoneGain);
+          overtoneGain.connect(gain);
+          gain.connect(ctx.destination);
+
+          osc.start(t0);
+          overtone.start(t0);
+          osc.stop(t0 + 0.16);
+          overtone.stop(t0 + 0.11);
+        }
 
         setTooltipChiming(true);
         if (chimeAnimTimerRef.current !== null) {
@@ -1206,7 +1276,7 @@ export function CatalogSection({
         // Ignore audio errors on restricted environments
       }
     },
-    [tooltipAudioEnabled]
+    [tooltipSoundProfile]
   );
 
   // Trigger a smooth staggered fade + scale wave whenever the material filter changes
@@ -1234,11 +1304,22 @@ export function CatalogSection({
     };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
+    const focusTimer = window.setTimeout(() => {
+      materialSearchInputRef.current?.focus();
+    }, 30);
     return () => {
+      window.clearTimeout(focusTimer);
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [materialQuickOpen]);
+
+  // Reset inline material search whenever dropdown collapses
+  useEffect(() => {
+    if (!materialQuickOpen && materialSearchQuery) {
+      setMaterialSearchQuery('');
+    }
+  }, [materialQuickOpen, materialSearchQuery]);
 
   useEffect(() => {
     return () => {
@@ -1960,7 +2041,8 @@ export function CatalogSection({
         >
           <div
             id="material-filter-dropdown"
-            className="catalog-material-quick-wrap"
+            className={`catalog-material-quick-wrap${materialQuickOpen ? ' is-expanded' : ''}`}
+            data-expanded={materialQuickOpen}
             ref={materialQuickRef}
           >
             <span className="catalog-material-quick-label">
@@ -2174,146 +2256,282 @@ export function CatalogSection({
 
               <button
                 type="button"
-                className={`catalog-material-sound-btn${tooltipAudioEnabled ? ' is-on' : ''}${tooltipChiming ? ' is-chiming' : ''}`}
+                className={`catalog-material-sound-btn is-${tooltipSoundProfile}${tooltipSoundProfile !== 'silent' ? ' is-on' : ''}${tooltipChiming ? ' is-chiming' : ''}`}
                 data-testid="material-tooltip-sound-toggle"
-                aria-pressed={tooltipAudioEnabled}
-                aria-label={
-                  tooltipAudioEnabled
-                    ? 'Mute material count chime'
-                    : 'Enable material count chime'
-                }
-                title={
-                  tooltipAudioEnabled
-                    ? 'Audio chime on count update (enabled)'
-                    : 'Audio chime muted — click to enable'
-                }
+                data-sound-profile={tooltipSoundProfile}
+                aria-label={`Sound feedback profile: ${MATERIAL_SOUND_META[tooltipSoundProfile].label}. ${MATERIAL_SOUND_META[tooltipSoundProfile].nextHint}.`}
+                title={`Sound profile: ${MATERIAL_SOUND_META[tooltipSoundProfile].label} — ${MATERIAL_SOUND_META[tooltipSoundProfile].nextHint}`}
                 onClick={() => {
-                  const next = !tooltipAudioEnabled;
-                  setTooltipAudioEnabled(next);
+                  const idx = MATERIAL_SOUND_PROFILES.indexOf(tooltipSoundProfile);
+                  const next =
+                    MATERIAL_SOUND_PROFILES[
+                      (idx + 1) % MATERIAL_SOUND_PROFILES.length
+                    ];
+                  triggerMicroHapticTick();
+                  setTooltipSoundProfile(next);
                   try {
                     window.localStorage.setItem(
                       'wh_material_badge_sound_v1',
-                      next ? 'on' : 'off'
+                      next
                     );
                   } catch {
                     // Ignore storage errors
                   }
-                  if (next) {
-                    playMaterialTooltipChime(true);
+                  if (next !== 'silent') {
+                    playMaterialTooltipChime(true, next);
                   }
                 }}
               >
-                {tooltipAudioEnabled ? (
+                {tooltipSoundProfile === 'chime' ? (
                   <Volume2 size={13} aria-hidden="true" />
+                ) : tooltipSoundProfile === 'click' ? (
+                  <Volume1 size={13} aria-hidden="true" />
                 ) : (
                   <VolumeX size={13} aria-hidden="true" />
                 )}
+                <span className="catalog-material-sound-label">
+                  {MATERIAL_SOUND_META[tooltipSoundProfile].label}
+                </span>
               </button>
             </div>
 
-            {materialQuickOpen && (
-              <div
-                className="catalog-material-menu"
-                role="listbox"
-                aria-label="Material types"
-                data-testid="catalog-material-quick-menu"
-              >
-                <div className="catalog-material-menu-head">
-                  <span>Material Types</span>
-                  <span className="catalog-material-menu-summary tabular-nums">
-                    {MATERIALS_LIST.filter((m) => (materialCounts[m] ?? 0) > 0).length} /{' '}
-                    {MATERIALS_LIST.length} available
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={selectedMaterial === 'all'}
-                  className={`catalog-material-option${selectedMaterial === 'all' ? ' is-selected' : ''}`}
-                  style={{ '--mat-color': '#0284c7' } as React.CSSProperties}
-                  onClick={() => {
-                    triggerMicroHapticTick();
-                    setSelectedMaterial('all');
-                    setMaterialQuickOpen(false);
-                  }}
-                >
-                  <span
-                    className="catalog-material-dot"
-                    style={{ background: 'var(--accent, #0284c7)' }}
-                    aria-hidden="true"
-                  />
-                  <span className="catalog-material-option-label">All Materials</span>
-                  <span
-                    key={`badge-all-${badgePulseKey}`}
-                    className={`catalog-material-option-badge tabular-nums${selectedMaterial === 'all' ? ' is-selected' : ''}${badgePulseKey > 0 ? ' is-pulsing' : ''}`}
-                    data-testid="catalog-material-badge-all"
-                    aria-label={`${materialCounts.all} of ${totalMaterialCounts.all} items`}
+            {/* Instant One-Tap Material Preset Chips inside #material-filter-dropdown */}
+            <div
+              className="catalog-material-preset-chips"
+              role="group"
+              aria-label="Quick material presets"
+              data-testid="material-preset-chips"
+            >
+              {MATERIAL_PRESET_CHIPS.map((chip) => {
+                const isActive = selectedMaterial === chip.id;
+                const count = materialCounts[chip.id] ?? 0;
+                const isEmpty = count === 0 && !isActive && chip.id !== 'all';
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    disabled={isEmpty}
+                    data-testid={`material-preset-chip-${chip.label.toLowerCase()}`}
+                    className={`catalog-material-preset-chip${isActive ? ' is-active' : ''}${isEmpty ? ' is-empty' : ''}`}
+                    style={{ '--mat-color': chip.color } as React.CSSProperties}
+                    title={
+                      chip.id === 'all'
+                        ? `Show all materials (${count})`
+                        : `Filter by ${chip.id} (${count})`
+                    }
+                    onClick={() => {
+                      triggerMicroHapticTick();
+                      setSelectedMaterial(chip.id);
+                      setMaterialQuickOpen(false);
+                    }}
                   >
-                    {materialCounts.all}
-                    {materialCounts.all < totalMaterialCounts.all && (
-                      <span className="catalog-material-badge-total">
-                        /{totalMaterialCounts.all}
-                      </span>
-                    )}
-                  </span>
-                  {selectedMaterial === 'all' && (
-                    <Check size={14} className="catalog-material-option-check" aria-hidden="true" />
-                  )}
-                </button>
+                    <span
+                      className="catalog-material-preset-dot"
+                      style={{ background: chip.color }}
+                      aria-hidden="true"
+                    />
+                    <span>{chip.label}</span>
+                    <span className="catalog-material-preset-count tabular-nums">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
-                {MATERIALS_LIST.map((material) => {
-                  const isSelected = selectedMaterial === material;
-                  const count = materialCounts[material] ?? 0;
-                  const total = totalMaterialCounts[material] ?? 0;
-                  const dotColor = MATERIAL_DOT_COLORS[material] ?? '#94a3b8';
-                  const slug = material.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-                  return (
+            {materialQuickOpen && (() => {
+              const trimmedMatQuery = materialSearchQuery.trim().toLowerCase();
+              const showAllOption =
+                !trimmedMatQuery || 'all materials'.includes(trimmedMatQuery);
+              const matchingMaterials = trimmedMatQuery
+                ? MATERIALS_LIST.filter((m) =>
+                    m.toLowerCase().includes(trimmedMatQuery)
+                  )
+                : MATERIALS_LIST;
+              const noMaterialMatches =
+                !showAllOption && matchingMaterials.length === 0;
+
+              return (
+                <div
+                  className="catalog-material-menu"
+                  role="listbox"
+                  aria-label="Material types"
+                  data-testid="catalog-material-quick-menu"
+                >
+                  <div className="catalog-material-menu-head">
+                    <span>Material Types</span>
+                    <span className="catalog-material-menu-summary tabular-nums">
+                      {trimmedMatQuery
+                        ? `${matchingMaterials.length} match${matchingMaterials.length === 1 ? '' : 'es'}`
+                        : `${MATERIALS_LIST.filter((m) => (materialCounts[m] ?? 0) > 0).length} / ${MATERIALS_LIST.length} available`}
+                    </span>
+                  </div>
+
+                  {/* Compact inline search input to filter materials instantly */}
+                  <div className="catalog-material-search-wrap">
+                    <Search
+                      size={13}
+                      className="catalog-material-search-icon"
+                      aria-hidden="true"
+                    />
+                    <input
+                      ref={materialSearchInputRef}
+                      type="search"
+                      className="catalog-material-search-input"
+                      data-testid="material-dropdown-search-input"
+                      placeholder="Search materials..."
+                      aria-label="Filter materials by name"
+                      value={materialSearchQuery}
+                      onChange={(e) => setMaterialSearchQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          if (matchingMaterials.length === 1) {
+                            const only = matchingMaterials[0];
+                            if ((materialCounts[only] ?? 0) > 0 || selectedMaterial === only) {
+                              triggerMicroHapticTick();
+                              setSelectedMaterial(only);
+                              setMaterialQuickOpen(false);
+                            }
+                          } else if (showAllOption && trimmedMatQuery && matchingMaterials.length === 0) {
+                            triggerMicroHapticTick();
+                            setSelectedMaterial('all');
+                            setMaterialQuickOpen(false);
+                          }
+                        }
+                      }}
+                    />
+                    {materialSearchQuery && (
+                      <button
+                        type="button"
+                        className="catalog-material-search-clear"
+                        data-testid="material-dropdown-search-clear"
+                        aria-label="Clear material search"
+                        title="Clear search"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          triggerMicroHapticTick();
+                          setMaterialSearchQuery('');
+                          materialSearchInputRef.current?.focus();
+                        }}
+                      >
+                        <X size={11} strokeWidth={2.5} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+
+                  {showAllOption && (
                     <button
-                      key={material}
                       type="button"
                       role="option"
-                      aria-selected={isSelected}
-                      disabled={count === 0 && !isSelected}
-                      className={`catalog-material-option${isSelected ? ' is-selected' : ''}${count === 0 && !isSelected ? ' is-empty' : ''}`}
-                      style={{ '--mat-color': dotColor } as React.CSSProperties}
+                      aria-selected={selectedMaterial === 'all'}
+                      className={`catalog-material-option${selectedMaterial === 'all' ? ' is-selected' : ''}`}
+                      style={{ '--mat-color': '#0284c7' } as React.CSSProperties}
                       onClick={() => {
                         triggerMicroHapticTick();
-                        setSelectedMaterial(material);
+                        setSelectedMaterial('all');
                         setMaterialQuickOpen(false);
                       }}
                     >
                       <span
                         className="catalog-material-dot"
-                        style={{ background: dotColor }}
+                        style={{ background: 'var(--accent, #0284c7)' }}
                         aria-hidden="true"
                       />
-                      <span className="catalog-material-option-label">{material}</span>
+                      <span className="catalog-material-option-label">All Materials</span>
                       <span
-                        key={`badge-${slug}-${badgePulseKey}`}
-                        className={`catalog-material-option-badge tabular-nums${isSelected ? ' is-selected' : ''}${count === 0 ? ' is-zero' : ''}${badgePulseKey > 0 && count > 0 ? ' is-pulsing' : ''}`}
-                        data-testid={`catalog-material-badge-${slug}`}
-                        aria-label={`${count} matching ${material} items`}
+                        key={`badge-all-${badgePulseKey}`}
+                        className={`catalog-material-option-badge tabular-nums${selectedMaterial === 'all' ? ' is-selected' : ''}${badgePulseKey > 0 ? ' is-pulsing' : ''}`}
+                        data-testid="catalog-material-badge-all"
+                        aria-label={`${materialCounts.all} of ${totalMaterialCounts.all} items`}
                       >
-                        {count}
-                        {count > 0 && count < total && (
+                        {materialCounts.all}
+                        {materialCounts.all < totalMaterialCounts.all && (
                           <span className="catalog-material-badge-total">
-                            /{total}
+                            /{totalMaterialCounts.all}
                           </span>
                         )}
                       </span>
-                      {isSelected && (
-                        <Check
-                          size={14}
-                          className="catalog-material-option-check"
-                          aria-hidden="true"
-                        />
+                      {selectedMaterial === 'all' && (
+                        <Check size={14} className="catalog-material-option-check" aria-hidden="true" />
                       )}
                     </button>
-                  );
-                })}
-              </div>
-            )}
+                  )}
+
+                  {matchingMaterials.map((material) => {
+                    const isSelected = selectedMaterial === material;
+                    const count = materialCounts[material] ?? 0;
+                    const total = totalMaterialCounts[material] ?? 0;
+                    const dotColor = MATERIAL_DOT_COLORS[material] ?? '#94a3b8';
+                    const slug = material.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                    return (
+                      <button
+                        key={material}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        disabled={count === 0 && !isSelected}
+                        className={`catalog-material-option${isSelected ? ' is-selected' : ''}${count === 0 && !isSelected ? ' is-empty' : ''}`}
+                        style={{ '--mat-color': dotColor } as React.CSSProperties}
+                        onClick={() => {
+                          triggerMicroHapticTick();
+                          setSelectedMaterial(material);
+                          setMaterialQuickOpen(false);
+                        }}
+                      >
+                        <span
+                          className="catalog-material-dot"
+                          style={{ background: dotColor }}
+                          aria-hidden="true"
+                        />
+                        <span className="catalog-material-option-label">{material}</span>
+                        <span
+                          key={`badge-${slug}-${badgePulseKey}`}
+                          className={`catalog-material-option-badge tabular-nums${isSelected ? ' is-selected' : ''}${count === 0 ? ' is-zero' : ''}${badgePulseKey > 0 && count > 0 ? ' is-pulsing' : ''}`}
+                          data-testid={`catalog-material-badge-${slug}`}
+                          aria-label={`${count} matching ${material} items`}
+                        >
+                          {count}
+                          {count > 0 && count < total && (
+                            <span className="catalog-material-badge-total">
+                              /{total}
+                            </span>
+                          )}
+                        </span>
+                        {isSelected && (
+                          <Check
+                            size={14}
+                            className="catalog-material-option-check"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+
+                  {noMaterialMatches && (
+                    <div
+                      className="catalog-material-search-empty"
+                      data-testid="material-dropdown-search-empty"
+                    >
+                      <span>No materials match “{materialSearchQuery.trim()}”</span>
+                      <button
+                        type="button"
+                        className="catalog-material-search-reset"
+                        onClick={() => {
+                          setMaterialSearchQuery('');
+                          materialSearchInputRef.current?.focus();
+                        }}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {selectedMaterial !== 'all' && (
