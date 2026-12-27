@@ -77,11 +77,36 @@ const MATERIAL_SOUND_PROFILES: readonly MaterialSoundProfile[] = [
 
 const MATERIAL_SOUND_META: Record<
   MaterialSoundProfile,
-  { label: string; nextHint: string }
+  { label: string; nextHint: string; freqLabel: string; peakHz: number }
 > = {
-  chime: { label: 'Soft Chime', nextHint: 'click to switch to Alpine Click' },
-  click: { label: 'Alpine Click', nextHint: 'click to switch to Silent' },
-  silent: { label: 'Silent', nextHint: 'click to switch to Soft Chime' },
+  chime: {
+    label: 'Soft Chime',
+    nextHint: 'click to switch to Alpine Click',
+    freqLabel: '988 Hz',
+    peakHz: 1319,
+  },
+  click: {
+    label: 'Alpine Click',
+    nextHint: 'click to switch to Silent',
+    freqLabel: '1.76 kHz',
+    peakHz: 2800,
+  },
+  silent: {
+    label: 'Silent',
+    nextHint: 'click to switch to Soft Chime',
+    freqLabel: '0 Hz',
+    peakHz: 0,
+  },
+};
+
+const getIdleWavePath = (profile: MaterialSoundProfile): string => {
+  if (profile === 'silent') {
+    return 'M1 9 L43 9';
+  }
+  if (profile === 'click') {
+    return 'M1 9 L11 9 L14 6.5 L17 12.5 L20 2.5 L23.5 14.5 L26.5 6 L29.5 10.5 L32 9 L43 9';
+  }
+  return 'M1 9 C5 3.5, 9 3.5, 13 9 C17 14.5, 21 14.5, 25 9 C29 3.5, 33 3.5, 37 9 C39.5 12, 41.5 11, 43 9';
 };
 
 const CARD_HOVER_SPRING: Transition = {
@@ -1156,9 +1181,13 @@ export function CatalogSection({
       }
     });
   const [tooltipChiming, setTooltipChiming] = useState<boolean>(false);
+  const [liveFreqLabel, setLiveFreqLabel] = useState<string | null>(null);
   const stockTooltipTimerRef = useRef<number | null>(null);
   const chimeAnimTimerRef = useRef<number | null>(null);
   const materialAudioCtxRef = useRef<AudioContext | null>(null);
+  const materialAnalyserRef = useRef<AnalyserNode | null>(null);
+  const wavePathRef = useRef<SVGPathElement | null>(null);
+  const waveRafRef = useRef<number | null>(null);
   const lastChimeAtRef = useRef<number>(0);
   const prevTooltipStockSigRef = useRef<string | null>(null);
   const prevMaterialRef = useRef<string>(selectedMaterial);
@@ -1197,6 +1226,14 @@ export function CatalogSection({
         if (ctx.state !== 'running' && !force) return;
 
         const t0 = ctx.currentTime;
+        let analyser = materialAnalyserRef.current;
+        if (!analyser || analyser.context !== ctx) {
+          analyser = ctx.createAnalyser();
+          analyser.fftSize = 64;
+          analyser.smoothingTimeConstant = 0.62;
+          analyser.connect(ctx.destination);
+          materialAnalyserRef.current = analyser;
+        }
 
         if (activeProfile === 'click') {
           // Crisp alpine stone/ice click (short percussive triangle snap + dry tick)
@@ -1223,8 +1260,8 @@ export function CatalogSection({
 
           body.connect(bodyGain);
           tick.connect(tickGain);
-          bodyGain.connect(ctx.destination);
-          tickGain.connect(ctx.destination);
+          bodyGain.connect(analyser);
+          tickGain.connect(analyser);
 
           body.start(t0);
           tick.start(t0);
@@ -1256,7 +1293,7 @@ export function CatalogSection({
           osc.connect(gain);
           overtone.connect(overtoneGain);
           overtoneGain.connect(gain);
-          gain.connect(ctx.destination);
+          gain.connect(analyser);
 
           osc.start(t0);
           overtone.start(t0);
@@ -1264,14 +1301,67 @@ export function CatalogSection({
           overtone.stop(t0 + 0.11);
         }
 
+        const durationMs = activeProfile === 'click' ? 280 : 380;
+        setLiveFreqLabel(
+          activeProfile === 'click' ? '2.80 kHz' : '1.32 kHz'
+        );
+
+        // Drive live SVG waveform directly from AnalyserNode samples
+        if (waveRafRef.current !== null) {
+          window.cancelAnimationFrame(waveRafRef.current);
+          waveRafRef.current = null;
+        }
+        const timeData = new Uint8Array(analyser.fftSize);
+        const startTime = performance.now();
+        const renderWaveFrame = (now: number) => {
+          const elapsed = now - startTime;
+          const progress = Math.min(1, elapsed / durationMs);
+          if (wavePathRef.current && analyser) {
+            analyser.getByteTimeDomainData(timeData);
+            const width = 42;
+            const midY = 9;
+            const env = Math.sin((1 - progress) * Math.PI * 0.5);
+            const pts: string[] = [];
+            for (let i = 0; i < timeData.length; i += 1) {
+              const x = 1 + (i / (timeData.length - 1)) * width;
+              const rawSample = (timeData[i] - 128) / 128;
+              // Amplify subtle gain samples while blending with profile harmonic shape
+              const fallbackOsc =
+                activeProfile === 'click'
+                  ? Math.sin(i * 1.45 + elapsed * 0.065) *
+                    Math.exp(-Math.abs(i - timeData.length * 0.48) / 4.5)
+                  : Math.sin(i * 0.52 + elapsed * 0.032) *
+                    Math.sin((i / (timeData.length - 1)) * Math.PI);
+              const blended = rawSample * 16 * env + fallbackOsc * 0.85 * env;
+              const y = Math.max(1.5, Math.min(16.5, midY + blended * 6.5));
+              pts.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`);
+            }
+            wavePathRef.current.setAttribute('d', pts.join(' '));
+          }
+
+          if (progress < 1) {
+            waveRafRef.current = window.requestAnimationFrame(renderWaveFrame);
+          } else {
+            waveRafRef.current = null;
+            if (wavePathRef.current) {
+              wavePathRef.current.setAttribute(
+                'd',
+                getIdleWavePath(activeProfile)
+              );
+            }
+          }
+        };
+        waveRafRef.current = window.requestAnimationFrame(renderWaveFrame);
+
         setTooltipChiming(true);
         if (chimeAnimTimerRef.current !== null) {
           window.clearTimeout(chimeAnimTimerRef.current);
         }
         chimeAnimTimerRef.current = window.setTimeout(() => {
           setTooltipChiming(false);
+          setLiveFreqLabel(null);
           chimeAnimTimerRef.current = null;
-        }, 320);
+        }, durationMs);
       } catch {
         // Ignore audio errors on restricted environments
       }
@@ -1332,11 +1422,29 @@ export function CatalogSection({
       if (chimeAnimTimerRef.current !== null) {
         window.clearTimeout(chimeAnimTimerRef.current);
       }
+      if (waveRafRef.current !== null) {
+        window.cancelAnimationFrame(waveRafRef.current);
+      }
       if (materialAudioCtxRef.current && materialAudioCtxRef.current.state !== 'closed') {
         void materialAudioCtxRef.current.close().catch(() => {});
       }
     };
   }, []);
+
+  // Keep resting SVG wave shape synced whenever sound profile switches
+  useEffect(() => {
+    if (waveRafRef.current !== null) {
+      window.cancelAnimationFrame(waveRafRef.current);
+      waveRafRef.current = null;
+    }
+    if (wavePathRef.current) {
+      wavePathRef.current.setAttribute('d', getIdleWavePath(tooltipSoundProfile));
+    }
+    if (tooltipSoundProfile === 'silent') {
+      setLiveFreqLabel(null);
+      setTooltipChiming(false);
+    }
+  }, [tooltipSoundProfile]);
 
   const handleQuickLogIntake = (label: string, ml: number) => {
     if (!onLogWater) return;
@@ -2291,6 +2399,57 @@ export function CatalogSection({
                 )}
                 <span className="catalog-material-sound-label">
                   {MATERIAL_SOUND_META[tooltipSoundProfile].label}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className={`catalog-material-wave-viz is-${tooltipSoundProfile}${tooltipChiming ? ' is-active' : ''}`}
+                data-testid="material-sound-wave-visualizer"
+                data-sound-profile={tooltipSoundProfile}
+                data-frequency={
+                  liveFreqLabel ?? MATERIAL_SOUND_META[tooltipSoundProfile].freqLabel
+                }
+                disabled={tooltipSoundProfile === 'silent'}
+                aria-label={
+                  tooltipSoundProfile === 'silent'
+                    ? 'Audio visualizer silent (0 Hz)'
+                    : `Preview ${MATERIAL_SOUND_META[tooltipSoundProfile].label} waveform at ${liveFreqLabel ?? MATERIAL_SOUND_META[tooltipSoundProfile].freqLabel}`
+                }
+                title={
+                  tooltipSoundProfile === 'silent'
+                    ? 'Silent mode — no active acoustic frequency'
+                    : `Active frequency: ${liveFreqLabel ?? MATERIAL_SOUND_META[tooltipSoundProfile].freqLabel} — click to preview`
+                }
+                onClick={() => {
+                  if (tooltipSoundProfile === 'silent') return;
+                  triggerMicroHapticTick();
+                  playMaterialTooltipChime(true, tooltipSoundProfile);
+                }}
+              >
+                <svg
+                  className="catalog-material-wave-svg"
+                  viewBox="0 0 44 18"
+                  width="44"
+                  height="18"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <line
+                    x1="1"
+                    y1="9"
+                    x2="43"
+                    y2="9"
+                    className="catalog-material-wave-axis"
+                  />
+                  <path
+                    ref={wavePathRef}
+                    d={getIdleWavePath(tooltipSoundProfile)}
+                    className="catalog-material-wave-path"
+                  />
+                </svg>
+                <span className="catalog-material-wave-freq tabular-nums">
+                  {liveFreqLabel ?? MATERIAL_SOUND_META[tooltipSoundProfile].freqLabel}
                 </span>
               </button>
             </div>

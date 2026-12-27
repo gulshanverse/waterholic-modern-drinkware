@@ -30606,6 +30606,122 @@ h4 {
   animation: matClickPing 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Live Preview Wave Visualizer next to Sound Profile Toggle */
+#material-filter-dropdown .catalog-material-wave-viz {
+  min-height: 32px;
+  padding: 0 9px 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.26));
+  background: rgba(15, 23, 42, 0.22);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease, box-shadow 0.18s ease, transform 0.14s ease;
+}
+
+[data-theme='light'] #material-filter-dropdown .catalog-material-wave-viz {
+  background: rgba(241, 245, 249, 0.72);
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+#material-filter-dropdown .catalog-material-wave-viz.is-chime {
+  color: var(--accent, #0284c7);
+  border-color: rgba(14, 165, 233, 0.32);
+  background: rgba(14, 165, 233, 0.08);
+}
+
+#material-filter-dropdown .catalog-material-wave-viz.is-click {
+  color: #10b981;
+  border-color: rgba(16, 185, 129, 0.34);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+[data-theme='light'] #material-filter-dropdown .catalog-material-wave-viz.is-click {
+  color: #047857;
+  border-color: rgba(5, 150, 105, 0.3);
+  background: rgba(16, 185, 129, 0.1);
+}
+
+#material-filter-dropdown .catalog-material-wave-viz.is-silent {
+  color: var(--text-secondary);
+  opacity: 0.58;
+  cursor: default;
+}
+
+#material-filter-dropdown .catalog-material-wave-viz:hover:not(:disabled) {
+  border-color: currentColor;
+  box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 14%, transparent);
+}
+
+#material-filter-dropdown .catalog-material-wave-viz:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+#material-filter-dropdown .catalog-material-wave-viz:focus-visible {
+  outline: 2px solid var(--accent, #0284c7);
+  outline-offset: 2px;
+}
+
+#material-filter-dropdown .catalog-material-wave-viz.is-active.is-chime {
+  box-shadow: 0 0 12px rgba(14, 165, 233, 0.28);
+}
+
+#material-filter-dropdown .catalog-material-wave-viz.is-active.is-click {
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.28);
+}
+
+#material-filter-dropdown .catalog-material-wave-svg {
+  display: block;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+#material-filter-dropdown .catalog-material-wave-axis {
+  stroke: currentColor;
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+  opacity: 0.22;
+}
+
+#material-filter-dropdown .catalog-material-wave-path {
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transform-origin: center;
+}
+
+@keyframes matWaveBreath {
+  0%, 100% {
+    transform: scaleY(0.82);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scaleY(1.06);
+    opacity: 1;
+  }
+}
+
+#material-filter-dropdown .catalog-material-wave-viz.is-chime:not(.is-active) .catalog-material-wave-path {
+  animation: matWaveBreath 2.6s ease-in-out infinite;
+}
+
+#material-filter-dropdown .catalog-material-wave-viz.is-click:not(.is-active) .catalog-material-wave-path {
+  animation: matWaveBreath 1.8s ease-in-out infinite;
+}
+
+#material-filter-dropdown .catalog-material-wave-freq {
+  font-size: 0.67rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  min-width: 44px;
+  text-align: right;
+}
+
 #material-filter-dropdown .catalog-material-preset-chips {
   display: flex;
   align-items: center;
@@ -30698,6 +30814,7 @@ h4 {
   #material-filter-dropdown .catalog-material-option-badge.is-pulsing,
   #material-filter-dropdown .catalog-material-stock-tooltip,
   #material-filter-dropdown .catalog-material-sound-btn.is-chiming,
+  #material-filter-dropdown .catalog-material-wave-path,
   #material-filter-dropdown .catalog-material-preset-chip {
     animation: none;
     transition: none;
