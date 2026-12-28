@@ -1205,6 +1205,7 @@ export function CatalogSection({
   const materialSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [materialChangeCount, setMaterialChangeCount] = useState<number>(0);
   const [badgePulseKey, setBadgePulseKey] = useState<number>(0);
+  const [presetGlowKey, setPresetGlowKey] = useState<number>(0);
   const [stockTooltipOpen, setStockTooltipOpen] = useState<boolean>(false);
   const [tooltipSoundProfile, setTooltipSoundProfile] =
     useState<MaterialSoundProfile>(() => {
@@ -1229,6 +1230,7 @@ export function CatalogSection({
   const lastChimeAtRef = useRef<number>(0);
   const prevTooltipStockSigRef = useRef<string | null>(null);
   const prevMaterialRef = useRef<string>(selectedMaterial);
+  const prevPresetSigRef = useRef<string>(`${selectedCategory}|${selectedMaterial}`);
   const materialQuickRef = useRef<HTMLDivElement | null>(null);
   const quickLogTimerRef = useRef<number | null>(null);
   const didMountFiltersRef = useRef<boolean>(false);
@@ -1413,6 +1415,14 @@ export function CatalogSection({
     prevMaterialRef.current = selectedMaterial;
     setMaterialChangeCount((n) => n + 1);
   }, [selectedMaterial]);
+
+  // Trigger a subtle perimeter breathing glow around #material-filter-dropdown when a preset changes
+  useEffect(() => {
+    const nextSig = `${selectedCategory}|${selectedMaterial}`;
+    if (prevPresetSigRef.current === nextSig) return;
+    prevPresetSigRef.current = nextSig;
+    setPresetGlowKey((n) => n + 1);
+  }, [selectedCategory, selectedMaterial]);
 
   // Close material quick-filter dropdown on outside click or Escape key
   useEffect(() => {
@@ -2211,10 +2221,31 @@ export function CatalogSection({
         >
           <div
             id="material-filter-dropdown"
-            className={`catalog-material-quick-wrap${materialQuickOpen ? ' is-expanded' : ''}`}
+            className={`catalog-material-quick-wrap${materialQuickOpen ? ' is-expanded' : ''}${selectedMaterial !== 'all' || selectedCategory !== 'all' ? ' has-active-preset' : ''}`}
             data-expanded={materialQuickOpen}
+            data-preset-glow-count={presetGlowKey}
+            style={
+              {
+                '--dropdown-glow-color':
+                  selectedMaterial !== 'all'
+                    ? MATERIAL_DOT_COLORS[selectedMaterial] ?? '#0284c7'
+                    : selectedCategory === 'tumblers'
+                      ? '#f97316'
+                      : selectedCategory === 'bottles'
+                        ? '#14b8a6'
+                        : '#0284c7',
+              } as React.CSSProperties
+            }
             ref={materialQuickRef}
           >
+            {presetGlowKey > 0 && (
+              <span
+                key={presetGlowKey}
+                className="catalog-material-glow-ring"
+                data-testid="material-dropdown-glow-ring"
+                aria-hidden="true"
+              />
+            )}
             <span className="catalog-material-quick-label">
               <Layers size={14} aria-hidden="true" />
               Material
