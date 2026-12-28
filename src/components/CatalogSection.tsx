@@ -25,7 +25,11 @@ import {
   Box,
   Check,
   ChevronDown,
+  Flame,
+  FlaskConical,
+  GlassWater,
   Layers,
+  LayoutGrid,
   Plus,
   ScanLine,
   Search,
@@ -65,6 +69,40 @@ const MATERIAL_PRESET_CHIPS = [
   { id: 'Borosilicate Glass', label: 'Glass', color: '#38bdf8' },
   { id: 'Ceramic / Stoneware', label: 'Ceramic', color: '#d6d3d1' },
   { id: 'Hand-Hammered Copper', label: 'Copper', color: '#d97757' },
+] as const;
+
+type QuickFilterCategoryId = 'all' | 'thermal' | 'glass' | 'bottle';
+
+const QUICK_CATEGORY_PILLS: readonly {
+  id: QuickFilterCategoryId;
+  label: string;
+  accent: string;
+  description: string;
+}[] = [
+  {
+    id: 'all',
+    label: 'All',
+    accent: '#0284c7',
+    description: 'Show all hydration categories',
+  },
+  {
+    id: 'thermal',
+    label: 'Thermal',
+    accent: '#f97316',
+    description: 'Thermal tumblers & insulated mugs',
+  },
+  {
+    id: 'glass',
+    label: 'Glass',
+    accent: '#0ea5e9',
+    description: 'Borosilicate glass bottles & carafes',
+  },
+  {
+    id: 'bottle',
+    label: 'Bottle',
+    accent: '#14b8a6',
+    description: 'Insulated bottles & alpine flasks',
+  },
 ] as const;
 
 type MaterialSoundProfile = 'chime' | 'click' | 'silent';
@@ -1518,6 +1556,30 @@ export function CatalogSection({
     }
   }, [availableVarieties, selectedVariety]);
 
+  // Live product counts for the quick category pill row inside #material-filter-dropdown
+  const quickCategoryCounts = useMemo<Record<QuickFilterCategoryId, number>>(
+    () => ({
+      all: PRODUCTS.length,
+      thermal: PRODUCTS.filter((p) => p.category === 'tumblers').length,
+      glass: PRODUCTS.filter((p) => p.material === 'Borosilicate Glass').length,
+      bottle: PRODUCTS.filter((p) => p.category === 'bottles').length,
+    }),
+    []
+  );
+
+  const activeQuickCategory = useMemo<QuickFilterCategoryId>(() => {
+    if (selectedCategory === 'tumblers' && selectedMaterial === 'all') {
+      return 'thermal';
+    }
+    if (selectedMaterial === 'Borosilicate Glass' && selectedCategory === 'all') {
+      return 'glass';
+    }
+    if (selectedCategory === 'bottles' && selectedMaterial === 'all') {
+      return 'bottle';
+    }
+    return 'all';
+  }, [selectedCategory, selectedMaterial]);
+
   // Live product counts per material inside the active category / search / price pool
   const materialCounts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -2492,6 +2554,71 @@ export function CatalogSection({
                     />
                     <span>{chip.label}</span>
                     <span className="catalog-material-preset-count tabular-nums">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Quick-switch category pill row inside #material-filter-dropdown */}
+            <div
+              className="catalog-material-category-pills"
+              role="group"
+              aria-label="Quick category switch"
+              data-testid="material-category-pill-row"
+            >
+              <span className="catalog-material-cat-label">Category</span>
+              {QUICK_CATEGORY_PILLS.map((pill) => {
+                const isActive =
+                  pill.id === 'all'
+                    ? selectedCategory === 'all' && selectedMaterial === 'all'
+                    : activeQuickCategory === pill.id;
+                const count = quickCategoryCounts[pill.id];
+                const renderIcon = () => {
+                  switch (pill.id) {
+                    case 'thermal':
+                      return <Flame size={12} aria-hidden="true" />;
+                    case 'glass':
+                      return <GlassWater size={12} aria-hidden="true" />;
+                    case 'bottle':
+                      return <FlaskConical size={12} aria-hidden="true" />;
+                    default:
+                      return <LayoutGrid size={12} aria-hidden="true" />;
+                  }
+                };
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    data-testid={`material-category-pill-${pill.id}`}
+                    className={`catalog-material-cat-pill is-${pill.id}${isActive ? ' is-active' : ''}`}
+                    style={{ '--cat-accent': pill.accent } as React.CSSProperties}
+                    title={`${pill.description} (${count})`}
+                    onClick={() => {
+                      triggerMicroHapticTick();
+                      setMaterialQuickOpen(false);
+                      if (pill.id === 'all' || isActive) {
+                        onSelectCategory('all');
+                        setSelectedMaterial('all');
+                      } else if (pill.id === 'thermal') {
+                        onSelectCategory('tumblers');
+                        setSelectedMaterial('all');
+                      } else if (pill.id === 'glass') {
+                        onSelectCategory('all');
+                        setSelectedMaterial('Borosilicate Glass');
+                      } else if (pill.id === 'bottle') {
+                        onSelectCategory('bottles');
+                        setSelectedMaterial('all');
+                      }
+                    }}
+                  >
+                    <span className="catalog-material-cat-icon" aria-hidden="true">
+                      {renderIcon()}
+                    </span>
+                    <span>{pill.label}</span>
+                    <span className="catalog-material-cat-count tabular-nums">
                       {count}
                     </span>
                   </button>
