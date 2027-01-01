@@ -29857,6 +29857,8 @@ h4 {
 
 /* Material Quick-Filter Dropdown Above Catalog Grid */
 .catalog-material-quick-bar {
+  position: relative;
+  z-index: 30;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -30054,40 +30056,39 @@ h4 {
   border-radius: 16px;
   background: linear-gradient(
     155deg,
-    rgba(15, 23, 42, 0.72) 0%,
-    rgba(15, 23, 42, 0.54) 100%
+    rgba(15, 23, 42, 0.68) 0%,
+    rgba(15, 23, 42, 0.48) 100%
   );
-  backdrop-filter: blur(24px) saturate(190%);
-  -webkit-backdrop-filter: blur(24px) saturate(190%);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(26px) saturate(195%);
+  -webkit-backdrop-filter: blur(26px) saturate(195%);
+  border: 1px solid rgba(255, 255, 255, 0.2);
   box-shadow:
     0 24px 56px rgba(0, 0, 0, 0.44),
-    0 2px 12px rgba(14, 165, 233, 0.1),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 2px 12px rgba(14, 165, 233, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
     inset 0 -1px 0 rgba(255, 255, 255, 0.06);
   display: flex;
   flex-direction: column;
   gap: 2px;
   transform-origin: top center;
   will-change: transform, opacity;
-  animation: catalogMatMenuSlideDown 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 [data-theme='light'] #material-filter-dropdown .catalog-material-menu,
 [data-theme='light'] .catalog-material-menu {
   background: linear-gradient(
     155deg,
-    rgba(255, 255, 255, 0.78) 0%,
-    rgba(241, 245, 249, 0.58) 100%
+    rgba(255, 255, 255, 0.74) 0%,
+    rgba(241, 245, 249, 0.52) 100%
   );
-  backdrop-filter: blur(24px) saturate(190%);
-  -webkit-backdrop-filter: blur(24px) saturate(190%);
-  border: 1px solid rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(26px) saturate(195%);
+  -webkit-backdrop-filter: blur(26px) saturate(195%);
+  border: 1px solid rgba(255, 255, 255, 0.84);
   box-shadow:
-    0 22px 50px rgba(15, 23, 42, 0.18),
-    0 2px 12px rgba(2, 132, 199, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.94),
-    inset 0 -1px 0 rgba(15, 23, 42, 0.05);
+    0 22px 52px rgba(15, 23, 42, 0.18),
+    0 2px 12px rgba(2, 132, 199, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.06);
 }
 
 #material-filter-dropdown .catalog-material-menu > * {
@@ -30181,11 +30182,47 @@ h4 {
   opacity: 0.85;
 }
 
+#material-filter-dropdown .catalog-material-top-search {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.16));
+}
+
 #material-filter-dropdown .catalog-material-search-wrap {
   position: relative;
   display: flex;
   align-items: center;
   margin: 2px 4px 6px;
+}
+
+#material-filter-dropdown .catalog-material-search-wrap.is-top {
+  flex: 1;
+  min-width: 0;
+  max-width: 340px;
+  margin: 0;
+}
+
+#material-filter-dropdown .catalog-material-search-count {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  color: var(--accent, #0284c7);
+  background: rgba(14, 165, 233, 0.12);
+  border: 1px solid rgba(14, 165, 233, 0.24);
+}
+
+#material-filter-dropdown .catalog-material-inline-no-match {
+  font-size: 0.72rem;
+  font-style: italic;
+  color: var(--text-secondary);
+  opacity: 0.78;
+  padding: 4px 2px;
 }
 
 #material-filter-dropdown .catalog-material-search-icon {
@@ -30945,6 +30982,85 @@ h4 {
   color: #ffffff;
 }
 
+/* Pre-configured Tag Filter Buttons inside #material-filter-dropdown */
+#material-filter-dropdown .catalog-material-tag-filters {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-subtle, rgba(148, 163, 184, 0.18));
+}
+
+#material-filter-dropdown .catalog-material-tag-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 10px 4px 8px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--tag-color, #0284c7) 26%, rgba(148, 163, 184, 0.24));
+  background: color-mix(in srgb, var(--tag-color, #0284c7) 6%, rgba(15, 23, 42, 0.16));
+  color: var(--text-primary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease;
+}
+
+[data-theme='light'] #material-filter-dropdown .catalog-material-tag-btn {
+  background: color-mix(in srgb, var(--tag-color, #0284c7) 6%, rgba(255, 255, 255, 0.78));
+  border-color: color-mix(in srgb, var(--tag-color, #0284c7) 28%, rgba(15, 23, 42, 0.08));
+}
+
+#material-filter-dropdown .catalog-material-tag-btn:hover {
+  border-color: var(--tag-color, #0284c7);
+  background: color-mix(in srgb, var(--tag-color, #0284c7) 14%, transparent);
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--tag-color, #0284c7) 20%, transparent);
+}
+
+#material-filter-dropdown .catalog-material-tag-btn:active {
+  transform: scale(0.96);
+}
+
+#material-filter-dropdown .catalog-material-tag-btn:focus-visible {
+  outline: 2px solid var(--tag-color, #0284c7);
+  outline-offset: 2px;
+}
+
+#material-filter-dropdown .catalog-material-tag-btn.is-active {
+  border-color: var(--tag-color, #0284c7);
+  background: color-mix(in srgb, var(--tag-color, #0284c7) 22%, transparent);
+  color: var(--text-primary);
+  box-shadow:
+    0 2px 12px color-mix(in srgb, var(--tag-color, #0284c7) 28%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+#material-filter-dropdown .catalog-material-tag-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--tag-color, #0284c7);
+}
+
+#material-filter-dropdown .catalog-material-tag-count {
+  padding: 1px 5px;
+  border-radius: 6px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--text-secondary);
+}
+
+#material-filter-dropdown .catalog-material-tag-btn.is-active .catalog-material-tag-count {
+  background: var(--tag-color, #0284c7);
+  color: #ffffff;
+}
+
 @media (max-width: 760px) {
   #material-filter-dropdown .catalog-material-preset-chips {
     width: 100%;
@@ -30974,6 +31090,7 @@ h4 {
   #material-filter-dropdown .catalog-material-wave-path,
   #material-filter-dropdown .catalog-material-preset-chip,
   #material-filter-dropdown .catalog-material-cat-pill,
+  #material-filter-dropdown .catalog-material-tag-btn,
   #material-filter-dropdown .catalog-material-glow-ring {
     animation: none;
     transition: none;
