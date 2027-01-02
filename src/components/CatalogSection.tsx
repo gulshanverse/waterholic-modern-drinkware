@@ -17,11 +17,13 @@ import {
   type ProductFinish,
 } from '../data/products';
 import { BottleColorImage } from './BottleColorImage';
+import { BottleSizeGuideModal } from './BottleSizeGuideModal';
 import { CatalogGridSkeleton } from './ShimmerSkeletons';
 import { HydrationProgressRing } from './HydrationProgressRing';
 import {
   ArrowUpDown,
   BadgeCheck,
+  Bookmark,
   Box,
   Check,
   ChevronDown,
@@ -33,6 +35,7 @@ import {
   LayoutGrid,
   Leaf,
   Plus,
+  Ruler,
   ScanLine,
   Search,
   Sparkles,
@@ -1285,6 +1288,27 @@ export function CatalogSection({
   const [presetGlowKey, setPresetGlowKey] = useState<number>(0);
   const [selectedTagFilter, setSelectedTagFilter] =
     useState<ProductTagFilterId | null>(null);
+  const [sizeGuideOpen, setSizeGuideOpen] = useState<boolean>(false);
+  const [savedFilterPresets, setSavedFilterPresets] = useState<
+    Array<{
+      id: string;
+      name: string;
+      category: CategoryId | 'all';
+      material: string;
+      tag: ProductTagFilterId | null;
+      priceRange: PriceRange;
+    }>
+  >(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem('wh_saved_filter_presets_v1');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.slice(0, 6) : [];
+    } catch {
+      return [];
+    }
+  });
   const [stockTooltipOpen, setStockTooltipOpen] = useState<boolean>(false);
   const [tooltipSoundProfile, setTooltipSoundProfile] =
     useState<MaterialSoundProfile>(() => {
@@ -3117,13 +3141,201 @@ export function CatalogSection({
             </AnimatePresence>
           </div>
 
-          {selectedMaterial !== 'all' && (
-            <span className="catalog-material-active-hint tabular-nums">
-              Showing {filteredProducts.length} {selectedMaterial} item
-              {filteredProducts.length === 1 ? '' : 's'}
-            </span>
-          )}
+          <div className="catalog-bar-right-actions">
+            {selectedMaterial !== 'all' && (
+              <span className="catalog-material-active-hint tabular-nums">
+                Showing {filteredProducts.length} {selectedMaterial} item
+                {filteredProducts.length === 1 ? '' : 's'}
+              </span>
+            )}
+            <button
+              type="button"
+              className="catalog-size-guide-btn"
+              data-testid="catalog-size-guide-btn"
+              onClick={() => {
+                triggerMicroHapticTick();
+                setSizeGuideOpen(true);
+              }}
+            >
+              <Ruler size={13} aria-hidden="true" />
+              Size Guide
+            </button>
+          </div>
         </div>
+
+        {/* Active Filter Summary Chips & Saved Filter Presets Strip */}
+        {(hasActiveFilters || savedFilterPresets.length > 0) && (
+          <div
+            className="catalog-active-presets-strip"
+            data-testid="catalog-active-presets-strip"
+          >
+            {hasActiveFilters && (
+              <div className="catalog-active-chips-group">
+                {selectedCategory !== 'all' && (
+                  <button
+                    type="button"
+                    className="catalog-active-chip"
+                    onClick={() => {
+                      triggerMicroHapticTick();
+                      onSelectCategory('all');
+                    }}
+                  >
+                    {CATEGORY_MAP[selectedCategory].shortName}
+                    <X size={11} aria-hidden="true" />
+                  </button>
+                )}
+                {selectedMaterial !== 'all' && (
+                  <button
+                    type="button"
+                    className="catalog-active-chip"
+                    onClick={() => {
+                      triggerMicroHapticTick();
+                      setSelectedMaterial('all');
+                    }}
+                  >
+                    {selectedMaterial}
+                    <X size={11} aria-hidden="true" />
+                  </button>
+                )}
+                {selectedTagFilter && (
+                  <button
+                    type="button"
+                    className="catalog-active-chip is-tag"
+                    onClick={() => {
+                      triggerMicroHapticTick();
+                      setSelectedTagFilter(null);
+                    }}
+                  >
+                    {PRODUCT_TAG_FILTERS.find((t) => t.id === selectedTagFilter)?.label}
+                    <X size={11} aria-hidden="true" />
+                  </button>
+                )}
+                {priceRange !== 'all' && (
+                  <button
+                    type="button"
+                    className="catalog-active-chip"
+                    onClick={() => {
+                      triggerMicroHapticTick();
+                      setPriceRange('all');
+                    }}
+                  >
+                    {priceRange === 'under8'
+                      ? 'Under $8'
+                      : priceRange === '8to14'
+                        ? '$8–$14'
+                        : priceRange === '14to24'
+                          ? '$14–$24'
+                          : 'Over $24'}
+                    <X size={11} aria-hidden="true" />
+                  </button>
+                )}
+                {(selectedCategory !== 'all' ||
+                  selectedMaterial !== 'all' ||
+                  selectedTagFilter !== null ||
+                  priceRange !== 'all') && (
+                  <button
+                    type="button"
+                    className="catalog-save-preset-btn"
+                    data-testid="catalog-save-filter-preset-btn"
+                    onClick={() => {
+                      const parts: string[] = [];
+                      if (selectedTagFilter) {
+                        const t = PRODUCT_TAG_FILTERS.find((x) => x.id === selectedTagFilter);
+                        if (t) parts.push(t.label);
+                      }
+                      if (selectedMaterial !== 'all') {
+                        parts.push(selectedMaterial.split(' ').slice(-1)[0]);
+                      }
+                      if (selectedCategory !== 'all') {
+                        parts.push(CATEGORY_MAP[selectedCategory].shortName.split(' ')[0]);
+                      }
+                      if (priceRange !== 'all') {
+                        parts.push(priceRange === 'under8' ? '<$8' : priceRange === 'over24' ? '>$24' : priceRange);
+                      }
+                      const name = parts.join(' · ').slice(0, 28) || 'Custom View';
+                      const nextPreset = {
+                        id: `preset_${Date.now()}`,
+                        name,
+                        category: selectedCategory,
+                        material: selectedMaterial,
+                        tag: selectedTagFilter,
+                        priceRange,
+                      };
+                      const next = [
+                        nextPreset,
+                        ...savedFilterPresets.filter((p) => p.name !== name),
+                      ].slice(0, 5);
+                      triggerMicroHapticTick();
+                      setSavedFilterPresets(next);
+                      try {
+                        window.localStorage.setItem(
+                          'wh_saved_filter_presets_v1',
+                          JSON.stringify(next)
+                        );
+                      } catch {
+                        // Ignore storage errors
+                      }
+                    }}
+                  >
+                    <Bookmark size={12} aria-hidden="true" />
+                    Save Preset
+                  </button>
+                )}
+              </div>
+            )}
+
+            {savedFilterPresets.length > 0 && (
+              <div className="catalog-saved-presets-group">
+                <span className="catalog-saved-presets-label">Saved:</span>
+                {savedFilterPresets.map((preset) => (
+                  <span key={preset.id} className="catalog-saved-preset-wrap">
+                    <button
+                      type="button"
+                      className="catalog-saved-preset-chip"
+                      onClick={() => {
+                        triggerMicroHapticTick();
+                        onSelectCategory(preset.category);
+                        setSelectedMaterial(preset.material);
+                        setSelectedTagFilter(preset.tag);
+                        setPriceRange(preset.priceRange);
+                        setMaterialChangeCount((n) => n + 1);
+                      }}
+                    >
+                      <Bookmark size={10} aria-hidden="true" />
+                      {preset.name}
+                    </button>
+                    <button
+                      type="button"
+                      className="catalog-saved-preset-del"
+                      aria-label={`Remove saved preset ${preset.name}`}
+                      onClick={() => {
+                        const next = savedFilterPresets.filter(
+                          (p) => p.id !== preset.id
+                        );
+                        setSavedFilterPresets(next);
+                        try {
+                          window.localStorage.setItem(
+                            'wh_saved_filter_presets_v1',
+                            JSON.stringify(next)
+                          );
+                        } catch {
+                          // Ignore storage errors
+                        }
+                      }}
+                    >
+                      <X size={10} aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        <BottleSizeGuideModal
+          open={sizeGuideOpen}
+          onClose={() => setSizeGuideOpen(false)}
+        />
 
         {/* Product Grid, Shimmer Skeleton, or Empty State */}
         {isLoading || initialHydrating || transitionLoading ? (

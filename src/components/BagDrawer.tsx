@@ -3,6 +3,7 @@ import gsap from 'gsap';
 import QRCode from 'qrcode';
 import {
   AlertTriangle,
+  Bookmark,
   Building2,
   Check,
   CheckCircle2,
@@ -251,6 +252,16 @@ export function BagDrawer({
     useState<string>('Anytime Today');
   const [scheduledDropOffSpot, setScheduledDropOffSpot] =
     useState<string>('Dorm Lobby');
+  const [bagSnapshotFeedback, setBagSnapshotFeedback] = useState<string | null>(null);
+  const [hasBagSnapshot, setHasBagSnapshot] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const raw = window.localStorage.getItem('wh_saved_bag_snapshot_v1');
+      return Boolean(raw && JSON.parse(raw)?.length);
+    } catch {
+      return false;
+    }
+  });
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>(
     currency.currencyCode === 'INR' ? 'upi' : 'card'
   );
@@ -1170,6 +1181,75 @@ export function BagDrawer({
                 className="shipping-bar-fill"
                 style={{ width: `${shippingPct}%` }}
               />
+            </div>
+
+            {/* Rewards Tier Milestone & Bag Snapshot Strip */}
+            <div className="bag-tier-snapshot-row">
+              <span className="bag-tier-hint tabular-nums">
+                {subtotal >= 85
+                  ? 'All rewards unlocked: Free Express + Engraving + 10% Bundle Tier'
+                  : subtotal >= 45
+                    ? `${formatPrice(85 - subtotal)} away from 10% Bundle Tier`
+                    : `${formatPrice(45 - subtotal)} away from Free Laser Engraving`}
+              </span>
+              <div className="bag-snapshot-actions">
+                <button
+                  type="button"
+                  className="bag-snapshot-btn"
+                  data-testid="bag-save-snapshot-btn"
+                  onClick={() => {
+                    try {
+                      window.localStorage.setItem(
+                        'wh_saved_bag_snapshot_v1',
+                        JSON.stringify(items)
+                      );
+                      setHasBagSnapshot(true);
+                      setBagSnapshotFeedback('Snapshot saved');
+                      window.setTimeout(() => setBagSnapshotFeedback(null), 1800);
+                    } catch {
+                      setBagSnapshotFeedback('Unable to save');
+                    }
+                  }}
+                >
+                  <Bookmark size={11} aria-hidden="true" />
+                  {bagSnapshotFeedback ?? 'Save Bag'}
+                </button>
+                {hasBagSnapshot && (
+                  <button
+                    type="button"
+                    className="bag-snapshot-btn is-restore"
+                    data-testid="bag-restore-snapshot-btn"
+                    onClick={() => {
+                      try {
+                        const raw = window.localStorage.getItem('wh_saved_bag_snapshot_v1');
+                        const parsed = raw ? (JSON.parse(raw) as BagLineItem[]) : [];
+                        if (Array.isArray(parsed) && parsed.length > 0) {
+                          parsed.forEach((snap) => {
+                            if (
+                              onQuickAddCrossSell &&
+                              !items.some((cur) => cur.key === snap.key)
+                            ) {
+                              const product = PRODUCTS.find(
+                                (p) => p.id === snap.productId
+                              );
+                              if (product) {
+                                onQuickAddCrossSell(product);
+                              }
+                            }
+                          });
+                          setBagSnapshotFeedback('Restored');
+                          window.setTimeout(() => setBagSnapshotFeedback(null), 1800);
+                        }
+                      } catch {
+                        // Ignore malformed snapshot
+                      }
+                    }}
+                  >
+                    <RotateCcw size={11} aria-hidden="true" />
+                    Restore
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}

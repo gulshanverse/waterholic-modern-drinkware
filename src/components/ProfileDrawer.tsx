@@ -21,6 +21,7 @@ import { MilestoneBadgesPanel } from './MilestoneBadgesPanel';
 import { WeeklyHydrationChart } from './WeeklyHydrationChart';
 import { SpendingAnalyticsChart } from './SpendingAnalyticsChart';
 import { HydrationMap } from './HydrationMap';
+import { WarrantyCareCard } from './WarrantyCareCard';
 import {
   evaluateMilestones,
   type MilestoneBadgeId,
@@ -1496,6 +1497,7 @@ export function ProfileDrawer({
                   );
                 })
               )}
+              <WarrantyCareCard />
             </div>
           )}
 

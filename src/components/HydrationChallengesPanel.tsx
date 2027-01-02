@@ -30,6 +30,7 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
+import { EcoImpactCalculatorCard } from './EcoImpactCalculatorCard';
 import {
   db,
   handleFirestoreError,
@@ -1095,6 +1096,8 @@ export function HydrationChallengesPanel({
           )}
         </div>
       </div>
+
+      <EcoImpactCalculatorCard todayLoggedMl={hydration.consumedMl} />
 
       {/* Sub-view switcher: Public Leaderboards vs Private Dorm Groups */}
       <div className="challenges-toolbar">
